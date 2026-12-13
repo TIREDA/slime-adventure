@@ -124,7 +124,6 @@ export interface SixMultiplierBreakdown {
 export interface ActiveSkillRuntime {
   id: SkillId;
   name: string;
-  icon: string;
   cooldown: number;
   remaining: number;
   damageMultiplier: number;
@@ -337,11 +336,12 @@ const ATTACK_RANGE_MAX_X = 485;
 const MARCH_DURATION_SEC = 0.7;
 
 const COMPANION_OFFSETS: Array<{ x: number; y: number }> = [
-  { x: -56, y: -56 },
-  { x: -12, y: -82 },
-  { x: -82, y: -14 },
-  { x: -46, y: -96 },
-  { x: -78, y: -80 },
+  // 预留浮动和攻击前冲距离，最下排与主角并肩。
+  { x: -54, y: -82 },
+  { x: 0, y: -82 },
+  { x: -54, y: -26 },
+  { x: -54, y: -138 },
+  { x: 0, y: -138 },
 ];
 
 export class BattleEngine {
@@ -992,7 +992,7 @@ export class BattleEngine {
     const res = this.endgame.collectVillage();
     this.meta.crystals += res.crystals;
     this.meta.forks += res.forks;
-    return `收获：💎水晶+${res.crystals} 🪨矿石+${res.ore} 🍴叉子+${res.forks} 特性点+${res.traitPts}`;
+    return `收获：水晶+${res.crystals} 矿石+${res.ore} 叉子+${res.forks} 特性点+${res.traitPts}`;
   }
 
   public upgradeVillageBuilding(id: string): { ok: boolean; msg: string } {
@@ -1158,7 +1158,7 @@ export class BattleEngine {
     this.syncAchievements();
     return {
       ok: true,
-      msg: `${res.isCrit ? '💥 黄金大爆！' : '讨伐黄金哥布林！'}代币+${res.tokensGained}，钻石+${res.gemsGained}，叉子+${res.forksGained}`,
+      msg: `${res.isCrit ? '黄金大爆！' : '讨伐黄金哥布林！'}代币+${res.tokensGained}，钻石+${res.gemsGained}，叉子+${res.forksGained}`,
     };
   }
 
@@ -1171,8 +1171,8 @@ export class BattleEngine {
     this.syncAchievements();
     return {
       ok: true,
-      msg: `${res.resonance ? '✨ 龙焰共鸣！' : '注入龙焰！'}${
-        res.hatched ? ' 🐉 龙蛋孵化成功（神话碎片 +1）！' : `当前进度 ${res.progress}%`
+      msg: `${res.resonance ? '龙焰共鸣！' : '注入龙焰！'}${
+        res.hatched ? ' 龙蛋孵化成功（神话碎片 +1）！' : `当前进度 ${res.progress}%`
       }，代币+${res.tokensGained}`,
     };
   }
@@ -1662,7 +1662,7 @@ export class BattleEngine {
       skill.remaining = effectiveCooldown * 0.6;
       this.events.emit('relicProc', {
         kind: 'skill_echo',
-        label: '✦ 奥术回响 -40%CD',
+        label: '奥术回响 -40%CD',
         targets: aliveTargets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
       });
     }
@@ -1697,7 +1697,7 @@ export class BattleEngine {
       if (isInfiniteBarrage) {
         this.events.emit('relicProc', {
           kind: 'skill_echo',
-          label: '🌀 无限弹幕 x2!',
+          label: '无限弹幕 x2!',
           targets: aliveTargets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
         });
       }
@@ -1766,13 +1766,13 @@ export class BattleEngine {
       if (isSuperconduct) {
         this.events.emit('relicProc', {
           kind: 'element_resonance',
-          label: '⚡ 超导碎裂!',
+          label: '超导碎裂!',
           targets: [{ id: target.id, x: target.x, y: target.y }],
         });
       } else if (isMeltCombo) {
         this.events.emit('relicProc', {
           kind: 'element_resonance',
-          label: '🔥 极温融化!',
+          label: '极温融化!',
           targets: [{ id: target.id, x: target.x, y: target.y }],
         });
       }
@@ -1781,7 +1781,7 @@ export class BattleEngine {
         this.applyDamageToMonster(target, boomDmg, true, skillId);
         this.events.emit('relicProc', {
           kind: 'element_resonance',
-          label: '☠️ 剧毒引爆!',
+          label: '剧毒引爆!',
           targets: [{ id: target.id, x: target.x, y: target.y }],
         });
       }
@@ -2070,7 +2070,7 @@ export class BattleEngine {
     if (doubleUlt) {
       this.events.emit('relicProc', {
         kind: 'legion_ult',
-        label: '🗿 军团双倍大招!',
+        label: '军团双倍大招!',
         targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
       });
     }
@@ -2368,7 +2368,6 @@ export class BattleEngine {
       return {
         id: def.id,
         name: def.name,
-        icon: def.icon,
         cooldown: def.cooldown,
         remaining: prevCooldowns.get(id) ?? Math.min(def.cooldown, 0.5 + idx * 0.6),
         damageMultiplier: getScaledBonus(def.baseMultiplier, st.level),
@@ -2427,7 +2426,7 @@ export class BattleEngine {
       for (const m of targets) this.applyDamageToMonster(m, dmg, true, 'barrage');
       this.events.emit('relicProc', {
         kind: 'legion_ult',
-        label: '🔥 百鸟朝凤!',
+        label: '百鸟朝凤!',
         targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
       });
     }
@@ -2439,7 +2438,7 @@ export class BattleEngine {
       }
       this.events.emit('relicProc', {
         kind: 'legion_ult',
-        label: '🐲 三龙吐息!',
+        label: '三龙吐息!',
         targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
       });
     }
@@ -2451,7 +2450,7 @@ export class BattleEngine {
       }
       this.events.emit('relicProc', {
         kind: 'legion_ult',
-        label: '⏳ 时空静滞!',
+        label: '时空静滞!',
         targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
       });
     }
@@ -2522,7 +2521,7 @@ export class BattleEngine {
       }
       this.events.emit('relicProc', {
         kind: 'coin_volley',
-        label: '🪙 黄金连射!',
+        label: '黄金连射!',
         targets: [{ id: target.id, x: target.x, y: target.y }],
       });
     }
@@ -2565,7 +2564,7 @@ export class BattleEngine {
       this.applyDamageToMonster(target, boltDmg, true, comp.id);
       this.events.emit('relicProc', {
         kind: 'companion_lightning',
-        label: '⚡ 同伴天雷!',
+        label: '同伴天雷!',
         targets: [{ id: target.id, x: target.x, y: target.y }],
       });
     }
@@ -2660,7 +2659,7 @@ export class BattleEngine {
       });
       this.events.emit('relicProc', {
         kind: 'element_resonance',
-        label: '📗 元素共鸣!',
+        label: '元素共鸣!',
         targets: [{ id: target.id, x: target.x, y: target.y }],
       });
     }
@@ -2687,7 +2686,7 @@ export class BattleEngine {
       });
       this.events.emit('relicProc', {
         kind: 'boss_execute',
-        label: '⚖️ 屠王裁决!',
+        label: '屠王裁决!',
         targets: [{ id: target.id, x: target.x, y: target.y }],
       });
     }
@@ -2788,7 +2787,7 @@ export class BattleEngine {
       if (targets.length > 0) {
         this.events.emit('relicProc', {
           kind: 'counter_wave',
-          label: '📿 狂战反击!',
+          label: '狂战反击!',
           targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
         });
       }
@@ -2941,7 +2940,7 @@ export class BattleEngine {
       this.feverTimer = 8.0;
       this.events.emit('randomEncounter', {
         kind: 'fever',
-        title: '🌈 奇遇 · 狂热时刻！攻速+40% 金币翻倍',
+        title: '奇遇 · 狂热时刻！攻速+40% 金币翻倍',
         targets: [],
       });
     } else if (roll < 0.7) {
@@ -2951,7 +2950,7 @@ export class BattleEngine {
       this.meta.crystals += bonusCrystals;
       this.events.emit('randomEncounter', {
         kind: 'airdrop',
-        title: `🎁 奇遇空投！+${bonusGems} 钻石  +${bonusCrystals} 水晶`,
+        title: `奇遇空投！+${bonusGems} 钻石  +${bonusCrystals} 水晶`,
         targets: [],
       });
     } else {
@@ -2962,7 +2961,7 @@ export class BattleEngine {
       }
       this.events.emit('randomEncounter', {
         kind: 'sky_thunder',
-        title: '⚡ 奇遇 · 晴空天雷助阵！',
+        title: '奇遇 · 晴空天雷助阵！',
         targets: alive.map((m) => ({ id: m.id, x: m.x, y: m.y })),
       });
     }
