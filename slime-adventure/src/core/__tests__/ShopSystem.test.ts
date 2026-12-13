@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BattleEngine } from '../BattleEngine';
-import { MockPaymentAdapter } from '../ShopSystem';
+import { HttpPaymentAdapter, MockPaymentAdapter } from '../ShopSystem';
 
 describe('ShopSystem 商业化商城核心与难度守恒校验', () => {
   it('首充包限购 1 次，解锁烈焰史莱姆并到账钻石与水晶；已拥有时折算水晶', async () => {
@@ -110,5 +110,52 @@ describe('ShopSystem 商业化商城核心与难度守恒校验', () => {
     const restored = new BattleEngine(saved);
     expect(restored.shop.monthlyCardDaysLeft).toBe(28);
     expect(restored.shop.canClaimMonthlyCardDaily()).toBe(false);
+  });
+
+  it('支持购买幽灵船长礼包与绯红女武神礼包解锁限定史莱姆，且 HttpPaymentAdapter 可正常验单', async () => {
+    const engine = new BattleEngine(null);
+    expect(engine.meta.slimes.captain.unlocked).toBe(false);
+    expect(engine.meta.slimes.valkyrie.unlocked).toBe(false);
+
+    const fakeFetch: typeof fetch = async (url) => {
+      const endpoint = String(url);
+      if (endpoint.includes('/create')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ status: 'paid', gatewayOrderId: 'GW-1001' }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ status: 'paid' }),
+      } as Response;
+    };
+
+    const httpAdapter = new HttpPaymentAdapter({
+      createOrderUrl: 'https://pay.example.test/create',
+      verifyOrderUrl: 'https://pay.example.test/verify',
+      fetchImpl: fakeFetch,
+    });
+
+    const capRes = await engine.checkoutShopProduct('pack_captain', httpAdapter);
+    expect(capRes.ok).toBe(true);
+    expect(engine.meta.slimes.captain.unlocked).toBe(true);
+    expect(await engine.checkoutShopProduct('pack_captain', httpAdapter)).toMatchObject({ ok: false });
+
+    const valRes = await engine.checkoutShopProduct('pack_valkyrie', new MockPaymentAdapter('paid'));
+    expect(valRes.ok).toBe(true);
+    expect(engine.meta.slimes.valkyrie.unlocked).toBe(true);
+
+    const failFetch: typeof fetch = async () => ({ ok: false, status: 502 } as Response);
+    const failAdapter = new HttpPaymentAdapter({
+      createOrderUrl: 'https://pay.example.test/create',
+      verifyOrderUrl: 'https://pay.example.test/verify',
+      fetchImpl: failFetch,
+    });
+    const failedOrder = await engine.checkoutShopProduct('gems_6', failAdapter);
+    expect(failedOrder.ok).toBe(false);
+    expect(failedOrder.payment?.status).toBe('failed');
   });
 });

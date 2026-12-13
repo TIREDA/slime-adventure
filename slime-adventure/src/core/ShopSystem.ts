@@ -46,6 +46,86 @@ export class MockPaymentAdapter implements PaymentAdapter {
   }
 }
 
+export interface HttpPaymentAdapterOptions {
+  createOrderUrl: string;
+  verifyOrderUrl: string;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * 标准 HTTP 支付网关适配器（对接服务端下单与验单）
+ */
+export class HttpPaymentAdapter implements PaymentAdapter {
+  private readonly options: HttpPaymentAdapterOptions;
+
+  constructor(options: HttpPaymentAdapterOptions) {
+    this.options = options;
+  }
+
+  public async requestPayment(order: PaymentOrder): Promise<PaymentResult> {
+    const fetchFn = this.options.fetchImpl ?? globalThis.fetch;
+    if (typeof fetchFn !== 'function') {
+      return { status: 'failed', orderId: order.orderId, reason: '当前运行环境不支持 fetch' };
+    }
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutMs = this.options.timeoutMs ?? 15_000;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+    try {
+      const createRes = await fetchFn(this.options.createOrderUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(order),
+        signal: controller?.signal,
+      });
+      if (!createRes.ok) {
+        return { status: 'failed', orderId: order.orderId, reason: `下单请求失败 (${createRes.status})` };
+      }
+      const created = (await createRes.json()) as {
+        status?: 'paid' | 'cancelled' | 'failed';
+        gatewayOrderId?: string;
+        reason?: string;
+      };
+      if (created.status === 'cancelled' || created.status === 'failed') {
+        return { status: created.status, orderId: order.orderId, reason: created.reason };
+      }
+
+      const verifyRes = await fetchFn(this.options.verifyOrderUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: order.orderId,
+          productId: order.productId,
+          gatewayOrderId: created.gatewayOrderId,
+        }),
+        signal: controller?.signal,
+      });
+      if (!verifyRes.ok) {
+        return { status: 'failed', orderId: order.orderId, reason: `验单请求失败 (${verifyRes.status})` };
+      }
+      const verified = (await verifyRes.json()) as {
+        status?: 'paid' | 'cancelled' | 'failed';
+        reason?: string;
+      };
+      if (verified.status === 'paid') {
+        return { status: 'paid', orderId: order.orderId };
+      }
+      return {
+        status: verified.status === 'cancelled' ? 'cancelled' : 'failed',
+        orderId: order.orderId,
+        reason: verified.reason ?? '支付校验未通过',
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '网络异常';
+      return { status: 'failed', orderId: order.orderId, reason: msg };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+}
+
 export function getDayKey(now = Date.now(), dayOffset = 0): string {
   const adjusted = new Date(now + dayOffset * 86_400_000);
   const y = adjusted.getUTCFullYear();

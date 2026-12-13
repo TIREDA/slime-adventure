@@ -432,9 +432,14 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
       {subTab === 'events' && (
         <div className="panel-scroll">
           <div className="bonus-summary-bar">
-            <span>🎲 骰子 {es.diceCount}</span>
+            <span>⚡ 行动点 {es.diceCount}</span>
             <span>🪙 活动币 {es.eventTokens}</span>
-            <span>🏁 圈数 {es.monopolyLap}</span>
+            <span>
+              {biweeklyTheme.type === 'star_monopoly' && `🏁 圈数 ${es.monopolyLap}`}
+              {biweeklyTheme.type === 'deep_sea_flip' && `🌊 第 ${es.flipRound} 轮`}
+              {biweeklyTheme.type === 'goblin_festival' && `👺 讨伐 ${es.goblinKills}`}
+              {biweeklyTheme.type === 'dragon_celebration' && `🥚 已孵化 ${es.dragonHatchedCount}`}
+            </span>
           </div>
           <div className="dungeon-card">
             <div className="dungeon-info">
@@ -477,18 +482,70 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
               <div className="dungeon-head">
                 <span className="dungeon-name">【14天主题】{biweeklyTheme.name}</span>
               </div>
-              <div className="dungeon-sub">
-                当前格 #{es.monopolyPos}：{MONOPOLY_BOARD[es.monopolyPos]?.label}
-              </div>
+              {biweeklyTheme.type === 'star_monopoly' && (
+                <div className="dungeon-sub">
+                  当前格 #{es.monopolyPos}：{MONOPOLY_BOARD[es.monopolyPos]?.label}
+                </div>
+              )}
+              {biweeklyTheme.type === 'deep_sea_flip' && (
+                <div className="deep-sea-grid">
+                  {es.flipBoard.map((tile) => (
+                    <button
+                      key={tile.index}
+                      type="button"
+                      className={`deep-sea-tile ${tile.revealed ? 'revealed' : ''}`}
+                      disabled={tile.revealed || es.diceCount <= 0}
+                      onClick={() => onMutate(engine.flipDeepSeaTile(tile.index).msg)}
+                    >
+                      {tile.revealed ? tile.label : '🐚 秘宝'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {biweeklyTheme.type === 'goblin_festival' && (
+                <div className="dungeon-sub">
+                  连击蓄力 {es.goblinCombo}/5（满 5 连击必爆双倍） · 累计讨伐 {es.goblinKills}
+                </div>
+              )}
+              {biweeklyTheme.type === 'dragon_celebration' && (
+                <div className="dungeon-sub">
+                  龙蛋孵化进度 {es.dragonEggProgress}%（满 100% 必掉神话碎片 +1）
+                  <div className="dragon-progress-track">
+                    <div className="dragon-progress-fill" style={{ width: `${es.dragonEggProgress}%` }} />
+                  </div>
+                </div>
+              )}
             </div>
-            <button
-              type="button"
-              className="mini-action-btn primary"
-              disabled={es.diceCount <= 0}
-              onClick={() => onMutate(engine.rollMonopolyDice().msg)}
-            >
-              掷骰 ({es.diceCount})
-            </button>
+            {biweeklyTheme.type === 'star_monopoly' && (
+              <button
+                type="button"
+                className="mini-action-btn primary"
+                disabled={es.diceCount <= 0}
+                onClick={() => onMutate(engine.rollMonopolyDice().msg)}
+              >
+                掷骰 ({es.diceCount})
+              </button>
+            )}
+            {biweeklyTheme.type === 'goblin_festival' && (
+              <button
+                type="button"
+                className="mini-action-btn primary"
+                disabled={es.diceCount <= 0}
+                onClick={() => onMutate(engine.raidGoblinFestival().msg)}
+              >
+                讨伐 ({es.diceCount})
+              </button>
+            )}
+            {biweeklyTheme.type === 'dragon_celebration' && (
+              <button
+                type="button"
+                className="mini-action-btn primary"
+                disabled={es.diceCount <= 0}
+                onClick={() => onMutate(engine.nurtureDragonEgg().msg)}
+              >
+                注能 ({es.diceCount})
+              </button>
+            )}
           </div>
           <div className="dungeon-card">
             <div className="dungeon-info">

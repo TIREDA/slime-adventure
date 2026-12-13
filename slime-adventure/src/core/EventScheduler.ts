@@ -182,6 +182,40 @@ export function getTowerBossRule(floor: number): TowerBossRule {
   };
 }
 
+export interface DeepSeaTile {
+  index: number;
+  kind: 'tokens' | 'gems' | 'reforge' | 'chest' | 'key';
+  label: string;
+  amount: number;
+  revealed: boolean;
+}
+
+export function createDeepSeaBoard(round = 1): DeepSeaTile[] {
+  const templates: Array<Omit<DeepSeaTile, 'index' | 'revealed'>> = [
+    { kind: 'tokens', label: '珊瑚代币', amount: 25 },
+    { kind: 'tokens', label: '珍珠代币', amount: 30 },
+    { kind: 'gems', label: '海蓝钻石', amount: 140 },
+    { kind: 'reforge', label: '深海重铸石', amount: 3 },
+    { kind: 'tokens', label: '珊瑚代币', amount: 25 },
+    { kind: 'chest', label: '沉船宝箱', amount: 55 },
+    { kind: 'gems', label: '海蓝钻石', amount: 180 },
+    { kind: 'tokens', label: '珍珠代币', amount: 35 },
+    { kind: 'reforge', label: '深海重铸石', amount: 4 },
+    { kind: 'tokens', label: '海神徽记', amount: 40 },
+    { kind: 'chest', label: '龙宫宝匣', amount: 65 },
+    { kind: 'key', label: '深海密钥·全盘刷新', amount: 45 },
+  ];
+  // 根据轮次做确定性洗牌，保证每轮分布不同且可预期
+  const list = templates.map((t, i) => ({ ...t, index: i, revealed: false }));
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = (i * 7 + round * 5) % (i + 1);
+    const tmp = list[i];
+    list[i] = list[j];
+    list[j] = tmp;
+  }
+  return list.map((t, idx) => ({ ...t, index: idx }));
+}
+
 export interface EventSchedulerSaveData {
   lastUtc8Day: number;
   lastUtc8Week: number;
@@ -198,6 +232,12 @@ export interface EventSchedulerSaveData {
   monopolyPos: number;
   monopolyLap: number;
   monopolyNextMult: number;
+  flipBoard?: DeepSeaTile[];
+  flipRound?: number;
+  goblinCombo?: number;
+  goblinKills?: number;
+  dragonEggProgress?: number;
+  dragonHatchedCount?: number;
   eventTokens: number;
   eventShopBought: Record<string, number>;
   mythicShards: number;
@@ -243,6 +283,12 @@ export class EventScheduler {
   public monopolyPos = 0;
   public monopolyLap = 0;
   public monopolyNextMult = 1;
+  public flipBoard: DeepSeaTile[] = createDeepSeaBoard(1);
+  public flipRound = 1;
+  public goblinCombo = 0;
+  public goblinKills = 0;
+  public dragonEggProgress = 0;
+  public dragonHatchedCount = 0;
   public eventTokens = 0;
   public eventShopBought: Record<string, number> = {};
   public mythicShards = 0;
@@ -268,6 +314,15 @@ export class EventScheduler {
       this.monopolyPos = Math.max(0, Math.min(MONOPOLY_BOARD.length - 1, saved.monopolyPos ?? 0));
       this.monopolyLap = Math.max(0, saved.monopolyLap ?? 0);
       this.monopolyNextMult = Math.max(1, saved.monopolyNextMult ?? 1);
+      this.flipRound = Math.max(1, saved.flipRound ?? 1);
+      this.flipBoard =
+        Array.isArray(saved.flipBoard) && saved.flipBoard.length === 12
+          ? saved.flipBoard.map((t, idx) => ({ ...t, index: idx }))
+          : createDeepSeaBoard(this.flipRound);
+      this.goblinCombo = Math.max(0, saved.goblinCombo ?? 0);
+      this.goblinKills = Math.max(0, saved.goblinKills ?? 0);
+      this.dragonEggProgress = Math.max(0, Math.min(99, saved.dragonEggProgress ?? 0));
+      this.dragonHatchedCount = Math.max(0, saved.dragonHatchedCount ?? 0);
       this.eventTokens = Math.max(0, saved.eventTokens ?? 0);
       this.eventShopBought = { ...(saved.eventShopBought ?? {}) };
       this.mythicShards = Math.max(0, saved.mythicShards ?? 0);
@@ -295,6 +350,12 @@ export class EventScheduler {
       monopolyPos: this.monopolyPos,
       monopolyLap: this.monopolyLap,
       monopolyNextMult: this.monopolyNextMult,
+      flipBoard: this.flipBoard.map((t) => ({ ...t })),
+      flipRound: this.flipRound,
+      goblinCombo: this.goblinCombo,
+      goblinKills: this.goblinKills,
+      dragonEggProgress: this.dragonEggProgress,
+      dragonHatchedCount: this.dragonHatchedCount,
       eventTokens: this.eventTokens,
       eventShopBought: { ...this.eventShopBought },
       mythicShards: this.mythicShards,
@@ -349,6 +410,12 @@ export class EventScheduler {
       this.monopolyPos = 0;
       this.monopolyLap = 0;
       this.monopolyNextMult = 1;
+      this.flipRound = 1;
+      this.flipBoard = createDeepSeaBoard(1);
+      this.goblinCombo = 0;
+      this.goblinKills = 0;
+      this.dragonEggProgress = 0;
+      this.dragonHatchedCount = 0;
       this.diceCount += 5;
       this.eventShopBought = {};
     }
@@ -443,6 +510,150 @@ export class EventScheduler {
       reforgeGained,
       traitGained,
       forksGained,
+    };
+  }
+
+  /** 深海翻牌寻宝：消耗 1 行动点翻开指定格（index < 0 时自动翻下一未翻格） */
+  public flipDeepSeaTile(index = -1): {
+    ok: boolean;
+    tile?: DeepSeaTile;
+    boardCleared: boolean;
+    tokensGained: number;
+    gemsGained: number;
+    reforgeGained: number;
+  } {
+    if (this.diceCount <= 0) {
+      return { ok: false, boardCleared: false, tokensGained: 0, gemsGained: 0, reforgeGained: 0 };
+    }
+    const target =
+      index >= 0 && index < this.flipBoard.length && !this.flipBoard[index].revealed
+        ? this.flipBoard[index]
+        : this.flipBoard.find((t) => !t.revealed);
+    if (!target) {
+      return { ok: false, boardCleared: false, tokensGained: 0, gemsGained: 0, reforgeGained: 0 };
+    }
+
+    this.diceCount -= 1;
+    target.revealed = true;
+    const revealedTile = { ...target };
+
+    let tokensGained = 10;
+    let gemsGained = 0;
+    let reforgeGained = 0;
+    if (target.kind === 'tokens' || target.kind === 'chest' || target.kind === 'key') {
+      tokensGained += target.amount;
+    } else if (target.kind === 'gems') {
+      gemsGained = target.amount;
+    } else if (target.kind === 'reforge') {
+      reforgeGained = target.amount;
+    }
+
+    const allRevealed = this.flipBoard.every((t) => t.revealed);
+    const boardCleared = target.kind === 'key' || allRevealed;
+    if (boardCleared) {
+      tokensGained += 25;
+      this.flipRound += 1;
+      this.flipBoard = createDeepSeaBoard(this.flipRound);
+    }
+
+    this.eventTokens += tokensGained;
+    return {
+      ok: true,
+      tile: revealedTile,
+      boardCleared,
+      tokensGained,
+      gemsGained,
+      reforgeGained,
+    };
+  }
+
+  /** 愤怒哥布林节：消耗 1 行动点讨伐黄金哥布林（每 5 连击必暴击或 25% 概率暴击） */
+  public raidGoblinFestival(fixedCrit?: boolean): {
+    ok: boolean;
+    isCrit: boolean;
+    combo: number;
+    tokensGained: number;
+    gemsGained: number;
+    forksGained: number;
+  } {
+    if (this.diceCount <= 0) {
+      return { ok: false, isCrit: false, combo: this.goblinCombo, tokensGained: 0, gemsGained: 0, forksGained: 0 };
+    }
+    this.diceCount -= 1;
+    this.goblinCombo += 1;
+    this.goblinKills += 1;
+    const isCrit =
+      fixedCrit !== undefined ? fixedCrit : this.goblinCombo % 5 === 0 || Math.random() < 0.25;
+    const mult = isCrit ? 2 : 1;
+    const tokensGained = (24 + (this.goblinKills % 3) * 4) * mult;
+    const gemsGained = isCrit ? 160 : 40;
+    const forksGained = isCrit ? 25 : 10;
+    if (isCrit) this.goblinCombo = 0;
+    this.eventTokens += tokensGained;
+    return {
+      ok: true,
+      isCrit,
+      combo: this.goblinCombo,
+      tokensGained,
+      gemsGained,
+      forksGained,
+    };
+  }
+
+  /** 龙族庆典：消耗 1 行动点培育龙蛋，满 100% 孵化大奖并掉落神话碎片 */
+  public nurtureDragonEgg(fixedResonance?: boolean): {
+    ok: boolean;
+    resonance: boolean;
+    hatched: boolean;
+    progress: number;
+    tokensGained: number;
+    gemsGained: number;
+    traitGained: number;
+    mythicShardsGained: number;
+  } {
+    if (this.diceCount <= 0) {
+      return {
+        ok: false,
+        resonance: false,
+        hatched: false,
+        progress: this.dragonEggProgress,
+        tokensGained: 0,
+        gemsGained: 0,
+        traitGained: 0,
+        mythicShardsGained: 0,
+      };
+    }
+    this.diceCount -= 1;
+    const resonance = fixedResonance !== undefined ? fixedResonance : Math.random() < 0.25;
+    const step = resonance ? 50 : 25;
+    this.dragonEggProgress += step;
+
+    let hatched = false;
+    let tokensGained = resonance ? 30 : 20;
+    let gemsGained = 0;
+    const traitGained = resonance ? 30 : 15;
+    let mythicShardsGained = 0;
+
+    if (this.dragonEggProgress >= 100) {
+      hatched = true;
+      this.dragonEggProgress -= 100;
+      this.dragonHatchedCount += 1;
+      tokensGained += 65;
+      gemsGained = 140;
+      mythicShardsGained = 1;
+      this.mythicShards += mythicShardsGained;
+    }
+
+    this.eventTokens += tokensGained;
+    return {
+      ok: true,
+      resonance,
+      hatched,
+      progress: this.dragonEggProgress,
+      tokensGained,
+      gemsGained,
+      traitGained,
+      mythicShardsGained,
     };
   }
 }

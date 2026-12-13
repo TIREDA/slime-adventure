@@ -65,4 +65,39 @@ describe('P3 6副本、千层魔塔与周期活动调度', () => {
     expect(restored.eventScheduler.monopolyPos).toBe(4);
     expect(restored.meta.slimes.sakura.unlocked).toBe(true);
   });
+
+  it('深海翻牌、愤怒哥布林节与龙族庆典三套双周主题规则引擎可正常运行并持久化', () => {
+    const game = new BattleEngine();
+    game.eventScheduler.diceCount = 20;
+
+    // 1. 深海翻牌寻宝
+    const flip1 = game.flipDeepSeaTile(0);
+    expect(flip1.ok).toBe(true);
+    expect(game.eventScheduler.eventTokens).toBeGreaterThan(0);
+
+    // 2. 愤怒哥布林节
+    const raidNormal = game.raidGoblinFestival(false);
+    const raidCrit = game.raidGoblinFestival(true);
+    expect(raidNormal.ok).toBe(true);
+    expect(raidCrit.ok).toBe(true);
+    expect(raidCrit.msg).toContain('黄金大爆');
+    expect(game.eventScheduler.goblinKills).toBe(2);
+
+    // 3. 龙族庆典（两次共鸣直接孵化一颗龙蛋并获得神话碎片）
+    const egg1 = game.nurtureDragonEgg(true);
+    expect(egg1.ok).toBe(true);
+    expect(game.eventScheduler.dragonEggProgress).toBe(50);
+    const egg2 = game.nurtureDragonEgg(true);
+    expect(egg2.ok).toBe(true);
+    expect(egg2.msg).toContain('龙蛋孵化成功');
+    expect(game.eventScheduler.dragonHatchedCount).toBe(1);
+    expect(game.eventScheduler.mythicShards).toBeGreaterThanOrEqual(1);
+
+    // 存档与读档验证
+    const saved = game.exportSave();
+    const restored = new BattleEngine(saved);
+    expect(restored.eventScheduler.goblinKills).toBe(2);
+    expect(restored.eventScheduler.dragonHatchedCount).toBe(1);
+    expect(restored.eventScheduler.flipBoard.length).toBe(12);
+  });
 });

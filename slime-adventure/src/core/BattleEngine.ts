@@ -772,7 +772,7 @@ export class BattleEngine {
 
   public rollMonopolyDice(fixedRoll?: number): { ok: boolean; msg: string } {
     const res = this.eventScheduler.rollMonopolyDice(fixedRoll);
-    if (!res.ok) return { ok: false, msg: '星界骰子不足（扫荡副本或跨天可获赠）' };
+    if (!res.ok) return { ok: false, msg: '活动行动点不足（扫荡副本或跨天可获赠）' };
     this.gems += res.gemsGained;
     this.collection.reforgeStones += res.reforgeGained;
     this.endgame.traitPoints += res.traitGained;
@@ -780,6 +780,41 @@ export class BattleEngine {
     return {
       ok: true,
       msg: `掷出 ${res.roll} 点 → ${res.tile.label}${res.passedStart ? '（绕圈+30代币）' : ''}，代币+${res.tokensGained}`,
+    };
+  }
+
+  public flipDeepSeaTile(index = -1): { ok: boolean; msg: string } {
+    const res = this.eventScheduler.flipDeepSeaTile(index);
+    if (!res.ok || !res.tile) return { ok: false, msg: '活动行动点不足（扫荡副本或跨天可获赠）' };
+    this.gems += res.gemsGained;
+    this.collection.reforgeStones += res.reforgeGained;
+    return {
+      ok: true,
+      msg: `翻开「${res.tile.label}」${res.boardCleared ? '（整盘刷新 +25 代币！）' : ''}，代币+${res.tokensGained}`,
+    };
+  }
+
+  public raidGoblinFestival(fixedCrit?: boolean): { ok: boolean; msg: string } {
+    const res = this.eventScheduler.raidGoblinFestival(fixedCrit);
+    if (!res.ok) return { ok: false, msg: '活动行动点不足（扫荡副本或跨天可获赠）' };
+    this.gems += res.gemsGained;
+    this.meta.forks += res.forksGained;
+    return {
+      ok: true,
+      msg: `${res.isCrit ? '💥 黄金大爆！' : '讨伐黄金哥布林！'}代币+${res.tokensGained}，钻石+${res.gemsGained}，叉子+${res.forksGained}`,
+    };
+  }
+
+  public nurtureDragonEgg(fixedResonance?: boolean): { ok: boolean; msg: string } {
+    const res = this.eventScheduler.nurtureDragonEgg(fixedResonance);
+    if (!res.ok) return { ok: false, msg: '活动行动点不足（扫荡副本或跨天可获赠）' };
+    this.gems += res.gemsGained;
+    this.endgame.traitPoints += res.traitGained;
+    return {
+      ok: true,
+      msg: `${res.resonance ? '✨ 龙焰共鸣！' : '注入龙焰！'}${
+        res.hatched ? ' 🐉 龙蛋孵化成功（神话碎片 +1）！' : `当前进度 ${res.progress}%`
+      }，代币+${res.tokensGained}`,
     };
   }
 
