@@ -13,7 +13,8 @@ import {
 import { soundFX } from '../audio/SoundFX';
 import { BattleEngine, CompanionId, GROUND_Y, HERO_X, MonsterEntity, SkillId } from '../core/BattleEngine';
 import { COMPANION_CATALOG, SKILL_CATALOG, companionArt } from '../data/catalog';
-import { StageTheme, getStageMeta } from '../data/stages';
+import { StageTheme, STAGE_THEMES, getStageMeta } from '../data/stages';
+import { SLIME_CATALOG } from '../data/slimes';
 import { drawProjectile, getProjectileAccentColor } from './ProjectileRenderer';
 import { VfxObjectPools, buildJaggedPoints, strokePolyline } from './VfxHelpers';
 import { VfxTexturePack, createVfxTexturePack } from './VfxTextures';
@@ -162,6 +163,8 @@ export class StageRenderer {
 
   private vfxTex!: VfxTexturePack;
   private slimeTex: Texture = Texture.WHITE;
+  private heroTextures = new Map<string, Texture>();
+  private backgrounds = new Map<string, Texture>();
   private goblinTex: Texture = Texture.WHITE;
   private magmaTex: Texture = Texture.WHITE;
   private shadowTex: Texture = Texture.WHITE;
@@ -238,6 +241,8 @@ export class StageRenderer {
       frostTex,
       bossTex,
       companionTextures,
+      heroTextures,
+      backgrounds,
     ] = await Promise.all([
       Assets.load<Texture>('/assets/bg-forest.webp'),
       Assets.load<Texture>('/assets/fg-foliage.png'),
@@ -248,9 +253,18 @@ export class StageRenderer {
       Assets.load<Texture>('/assets/monster-frost.png'),
       Assets.load<Texture>('/assets/boss-goblin-king.png'),
       Promise.all(COMPANION_CATALOG.map(async (comp) => {
-        const texture = await Assets.load<Texture>(companionArt(comp.id)).catch(() => null);
+        const path = comp.spriteAsset ?? `/assets/comp-${comp.id}.png`;
+        const texture = await Assets.load<Texture>(path).catch(() =>
+          comp.spriteAsset ? null : Assets.load<Texture>(companionArt(comp.id)).catch(() => null)
+        );
         return [comp.id, texture] as const;
       })),
+      Promise.all(SLIME_CATALOG.filter(s => s.id !== 'emerald').map(async ({ id }) =>
+        [id, await Assets.load<Texture>(`/assets/hero-${id}.png`).catch(() => null)] as const
+      )),
+      Promise.all(STAGE_THEMES.filter(t => t.id !== 'emerald-forest').map(async ({ id }) =>
+        [id, await Assets.load<Texture>(`/assets/bg-${id}.webp`).catch(() => null)] as const
+      )),
     ]);
 
     if (this.destroyed) {
@@ -260,6 +274,14 @@ export class StageRenderer {
 
     this.vfxTex = createVfxTexturePack();
     this.slimeTex = slimeTex;
+    this.heroTextures.set('emerald', slimeTex);
+    this.backgrounds.set('emerald-forest', bgTex);
+    for (const [id, texture] of heroTextures) {
+      if (texture) this.heroTextures.set(id, texture);
+    }
+    for (const [id, texture] of backgrounds) {
+      if (texture) this.backgrounds.set(id, texture);
+    }
     this.goblinTex = goblinTex;
     this.magmaTex = magmaTex;
     this.shadowTex = shadowTex;
@@ -274,6 +296,8 @@ export class StageRenderer {
     canvas.style.height = '100%';
     canvas.style.display = 'block';
     canvas.style.objectFit = 'cover';
+    // 竖屏裁切时给左侧同伴和镜头推近留出空间。
+    canvas.style.objectPosition = '15% center';
     this.containerEl.innerHTML = '';
     this.containerEl.appendChild(canvas);
 
@@ -433,9 +457,9 @@ export class StageRenderer {
     shadow.scale.set(0.42, 0.36);
     this.heroShadow = shadow;
 
-    const sprite = new Sprite(this.slimeTex);
+    const sprite = new Sprite(this.heroTextures.get(this.engine.meta.activeSlimeId) ?? this.slimeTex);
     sprite.anchor.set(0.5, 0.92);
-    this.heroBaseScale = 42 / Math.max(1, this.slimeTex.height);
+    this.heroBaseScale = 42 / sprite.texture.height;
     sprite.scale.set(this.heroBaseScale);
     this.heroSprite = sprite;
 
@@ -477,14 +501,17 @@ export class StageRenderer {
     if (this.currentThemeId === themeKey) return;
     this.currentThemeId = themeKey;
 
+    const background = this.backgrounds.get(theme.id) ?? this.backgrounds.get('emerald-forest');
+    if (this.bgTiling && background) {
+      this.bgTiling.texture = background;
+      this.bgTiling.tileScale.set(STAGE_HEIGHT / background.height);
+    }
+    // 新场景已画入近景，草叶和林间光束仅用于森林。
+    const forest = background === this.backgrounds.get('emerald-forest');
+    if (this.fgTiling) this.fgTiling.visible = forest;
+    for (const ray of this.sunRays) ray.visible = forest;
     this.themeOverlay.clear();
-    if (theme.id === 'magma-cavern') {
-      this.themeOverlay.rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill({ color: 0x9a3412, alpha: 0.34 });
-    } else if (theme.id === 'shadow-ruins') {
-      this.themeOverlay.rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill({ color: 0x312e81, alpha: 0.4 });
-    } else if (theme.id === 'frost-peak') {
-      this.themeOverlay.rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill({ color: 0x0284c7, alpha: 0.25 });
-    } else if (timePhase === 1) {
+    if (timePhase === 1) {
       // 暖金黄昏氛围
       this.themeOverlay.rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill({ color: 0xf59e0b, alpha: 0.16 });
     } else if (timePhase === 2) {
@@ -565,17 +592,18 @@ export class StageRenderer {
       }),
       this.engine.events.on('slimeUltimate', ({ slimeId, skillName, color, targets, assistSlot }) => {
         if (assistSlot !== undefined) {
-          const sprite = this.pools.acquireParticleSprite(this.slimeTex);
-          sprite.tint = color;
+          const texture = this.heroTextures.get(slimeId);
+          const sprite = this.pools.acquireParticleSprite(texture ?? this.slimeTex);
+          sprite.tint = texture ? 0xffffff : color;
           sprite.anchor.set(0.5);
           sprite.position.set(HERO_X + (assistSlot ? 40 : -40), VISUAL_GROUND_Y - 26);
-          const scale = 32 / this.slimeTex.height;
+          const scale = 32 / sprite.texture.height;
           sprite.scale.set(scale);
           this.vfxLayer.addChild(sprite);
           this.particles.push({ sprite, vx: 0, vy: -46, gravity: 85, vRot: 0,
             life: 0, maxLife: 0.9, baseScale: scale, growTo: scale * 1.15 });
         }
-        this.spawnDamageText(HERO_X, VISUAL_GROUND_Y - (assistSlot === undefined ? 122 : 78 + assistSlot * 22), `${assistSlot === undefined ? "✦" : "助战"} ${skillName}`, true);
+        this.spawnDamageText(HERO_X, VISUAL_GROUND_Y - (assistSlot === undefined ? 122 : 78 + assistSlot * 22), `${assistSlot === undefined ? "主战" : "助战"} ${skillName}`, true);
         this.triggerScreenFlash(color, 0.45);
         this.cameraZoom = Math.max(this.cameraZoom, 1.04);
         this.spawnShockwave(HERO_X, VISUAL_GROUND_Y - 30, color, 110);
@@ -1106,7 +1134,13 @@ export class StageRenderer {
     }
 
     if (this.heroSprite) {
-      this.heroSprite.tint = this.engine.meta.getActiveSlimeDef().tintHex;
+      const active = this.engine.meta.getActiveSlimeDef();
+      const texture = this.heroTextures.get(active.id) ?? this.slimeTex;
+      if (texture !== this.heroSprite.texture) {
+        this.heroSprite.texture = texture;
+        this.heroBaseScale = 42 / texture.height;
+      }
+      this.heroSprite.tint = texture === this.slimeTex ? active.tintHex : 0xffffff;
       this.heroSprite.scale.set(this.heroBaseScale * squashX, this.heroBaseScale * squashY);
       this.heroSprite.y = jumpY;
       if (this.heroShadow) {
