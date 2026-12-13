@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { BattleEngine, SaveDataV1, SaveDataV4 } from '../BattleEngine';
+import { EndgameSystem, RELIC_CATALOG, RESEARCH_CATALOG } from '../EndgameSystem';
+
+describe('BattleEngine 存档兼容与核心流转', () => {
+  it('兼容 V1 旧存档并升级导出为 V4', () => {
+    const v1: SaveDataV1 = {
+      version: 1,
+      savedAt: Date.now() - 60_000,
+      stageIndex: 5,
+      isLooping: true,
+      gold: { m: 5, e: 4 },
+      gems: 1200,
+      statLevels: { atk: 15, hp: 12, hpRegen: 8, aspd: 5, critRate: 10, critDmg: 6 },
+    };
+
+    const engine = new BattleEngine(v1);
+    expect(engine.stageIndex).toBe(5);
+    expect(engine.isLooping).toBe(true);
+    expect(engine.gems).toBe(1200);
+    expect(engine.gold.toNumber()).toBeCloseTo(50_000, 0);
+
+    const exported: SaveDataV4 = engine.exportSave();
+    expect(exported.version).toBe(4);
+    expect(exported.stageIndex).toBe(5);
+    expect(exported.endgame).toBeDefined();
+    expect(exported.meta).toBeDefined();
+  });
+
+  it('离线超过 2 分钟生成离线宝箱，领取后清空并增加金币', () => {
+    const v1: SaveDataV1 = {
+      version: 1,
+      savedAt: Date.now() - 30 * 60_000, // 30 分钟前
+      stageIndex: 3,
+      isLooping: false,
+      gold: { m: 1, e: 2 },
+      gems: 200,
+      statLevels: { atk: 5, hp: 5, hpRegen: 5, aspd: 5, critRate: 5, critDmg: 5 },
+    };
+    const engine = new BattleEngine(v1);
+    expect(engine.pendingOfflineReward).not.toBeNull();
+    expect(engine.pendingOfflineReward!.minutes).toBeGreaterThanOrEqual(29);
+
+    const beforeGold = engine.gold;
+    const claimed = engine.claimOfflineReward();
+    expect(claimed).toBe(true);
+    expect(engine.pendingOfflineReward).toBeNull();
+    expect(engine.gold.gt(beforeGold)).toBe(true);
+  });
+
+  it('EndgameSystem 乘区在升级遗物、科研或洗练特性后实时更新', () => {
+    const endgame = new EndgameSystem();
+    const initial = endgame.getMultipliers();
+    expect(initial.atkMult).toBeGreaterThanOrEqual(1);
+
+    // 升级一个攻击遗物
+    const atkRelic = RELIC_CATALOG.find((r) => r.effectType === 'atk')!;
+    const ok = endgame.unlockOrUpgradeRelic(atkRelic.id, 999);
+    expect(ok.ok).toBe(true);
+    endgame.equipRelic(atkRelic.id);
+    const afterRelic = endgame.getMultipliers();
+    expect(afterRelic.atkMult).toBeGreaterThan(initial.atkMult);
+
+    // 升级科研树
+    endgame.ore = 999;
+    const atkRes = RESEARCH_CATALOG.find((r) => r.stat === 'atk')!;
+    expect(endgame.upgradeResearch(atkRes.id).ok).toBe(true);
+    const afterRes = endgame.getMultipliers();
+    expect(afterRes.atkMult).toBeGreaterThan(afterRelic.atkMult);
+  });
+});

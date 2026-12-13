@@ -175,6 +175,7 @@ export class EndgameSystem {
     b_vault: 1,
   };
   public villageLastCollectAt = Date.now();
+  private cachedMultipliers: EndgameMultipliers | null = null;
 
   constructor(saved?: EndgameSaveData | null) {
     if (saved) {
@@ -233,6 +234,7 @@ export class EndgameSystem {
     if (!this.equippedRelics[def.slot]) {
       this.equippedRelics[def.slot] = id;
     }
+    this.cachedMultipliers = null;
     return {
       ok: true,
       spent: cost,
@@ -244,6 +246,7 @@ export class EndgameSystem {
     const def = RELIC_CATALOG.find((r) => r.id === id);
     if (!def || !(this.relicLevels[id] > 0)) return false;
     this.equippedRelics[def.slot] = id;
+    this.cachedMultipliers = null;
     return true;
   }
 
@@ -269,6 +272,7 @@ export class EndgameSystem {
         this.traits[i] = this.rollOneTrait();
       }
     }
+    this.cachedMultipliers = null;
     return { ok: true, msg: '洗练完成！' };
   }
 
@@ -407,6 +411,7 @@ export class EndgameSystem {
     if (this.ore < cost) return { ok: false, msg: `蓝矿石不足（需要 ${cost}）` };
     this.ore -= cost;
     this.researchLevels[id] = lv + 1;
+    this.cachedMultipliers = null;
     return { ok: true, msg: `【${def.name}】升至 Lv.${lv + 1}！` };
   }
 
@@ -449,8 +454,9 @@ export class EndgameSystem {
     return { ok: true, msg: `【${def.name}】升至 Lv.${lv + 1}，产出大幅提升！` };
   }
 
-  // ===== 汇总所有终局全局加成 =====
+  // ===== 汇总所有终局全局加成（带脏标记缓存） =====
   public getMultipliers(): EndgameMultipliers {
+    if (this.cachedMultipliers) return this.cachedMultipliers;
     let atkAdd = 0;
     let hpAdd = 0;
     let goldAdd = 0;
@@ -514,7 +520,7 @@ export class EndgameSystem {
       else if (r.stat === 'bossDmg') bossDmgAdd += val;
     }
 
-    return {
+    this.cachedMultipliers = {
       atkMult: 1 + atkAdd,
       hpMult: 1 + hpAdd,
       goldMult: 1 + goldAdd,
@@ -525,6 +531,7 @@ export class EndgameSystem {
       compDmgMult: 1 + compDmgAdd,
       bossDmgMult: 1 + bossDmgAdd,
     };
+    return this.cachedMultipliers;
   }
 
   private createDefaultTraits(): TraitSlot[] {

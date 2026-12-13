@@ -14,6 +14,7 @@ import {
 import { soundFX } from '../audio/SoundFX';
 import { BattleEngine, CompanionId, GROUND_Y, HERO_X, MonsterEntity, SkillId } from '../core/BattleEngine';
 import { StageTheme, getStageMeta } from '../data/stages';
+import { VfxObjectPools, buildJaggedPoints, strokePolyline } from './VfxHelpers';
 import { VfxTexturePack, createVfxTexturePack } from './VfxTextures';
 
 const STAGE_WIDTH = 540;
@@ -200,6 +201,7 @@ export class StageRenderer {
   private particles: SpriteParticle[] = [];
   private shockwaves: ShockwaveRing[] = [];
   private coinDrops: CoinDropParticle[] = [];
+  private pools = new VfxObjectPools();
 
   private shakeTimer = 0;
   private shakeIntensity = 0;
@@ -370,6 +372,7 @@ export class StageRenderer {
     this.destroyed = true;
     for (const unsub of this.unsubscribers) unsub();
     this.unsubscribers = [];
+    this.pools.destroyAll();
     try {
       this.app.destroy(true, { children: true });
     } catch {
@@ -782,11 +785,11 @@ export class StageRenderer {
     for (let i = 0; i < targets.length; i++) {
       const tx = targets[i].x;
       const ty = targets[i].y - 10;
-      const pts = this.buildJaggedPoints(prevX, prevY, tx, ty, 8);
+      const pts = buildJaggedPoints(prevX, prevY, tx, ty, 8);
 
-      this.strokePoints(bloomGfx, pts, 14, 0x38bdf8, 0.9);
-      this.strokePoints(coreGfx, pts, 7, 0x7dd3fc, 0.75);
-      this.strokePoints(coreGfx, pts, 3, 0xffffff, 1);
+      strokePolyline(bloomGfx, pts, 14, 0x38bdf8, 0.9);
+      strokePolyline(coreGfx, pts, 7, 0x7dd3fc, 0.75);
+      strokePolyline(coreGfx, pts, 3, 0xffffff, 1);
 
       this.spawnStarBurst(tx, ty, 0x7dd3fc, 6);
       this.spawnShockwave(tx, ty, 0x38bdf8, 48);
@@ -798,31 +801,6 @@ export class StageRenderer {
     this.bloomLayer.addChild(bloomGfx);
     this.timedGraphics.push({ gfx: coreGfx, life: 0, maxLife: 0.28 });
     this.timedGraphics.push({ gfx: bloomGfx, life: 0, maxLife: 0.32 });
-  }
-
-  private buildJaggedPoints(x1: number, y1: number, x2: number, y2: number, segments: number) {
-    const pts: Array<{ x: number; y: number }> = [{ x: x1, y: y1 }];
-    for (let i = 1; i < segments; i++) {
-      const t = i / segments;
-      pts.push({
-        x: x1 + (x2 - x1) * t + (Math.random() - 0.5) * 34,
-        y: y1 + (y2 - y1) * t + (Math.random() - 0.5) * 26,
-      });
-    }
-    pts.push({ x: x2, y: y2 });
-    return pts;
-  }
-
-  private strokePoints(
-    gfx: Graphics,
-    pts: Array<{ x: number; y: number }>,
-    width: number,
-    color: number,
-    alpha: number
-  ): void {
-    gfx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) gfx.lineTo(pts[i].x, pts[i].y);
-    gfx.stroke({ width, color, alpha, cap: 'round', join: 'round' });
   }
 
   private spawnFrostNova(targets: Array<{ x: number; y: number }>): void {
@@ -929,20 +907,8 @@ export class StageRenderer {
   }
 
   private spawnDamageText(x: number, y: number, label: string, isCrit: boolean): void {
-    const text = new Text({
-      text: isCrit ? `★ ${label}!` : label,
-      style: new TextStyle({
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: isCrit ? 35 : 23,
-        fontWeight: '900',
-        fill: isCrit ? 0xfef08a : 0xffffff,
-        stroke: { color: isCrit ? 0x9a3412 : 0x1e110a, width: isCrit ? 7 : 5 },
-        dropShadow: { color: 0x000000, alpha: 0.45, blur: 4, distance: 2 },
-      }),
-    });
-    text.anchor.set(0.5);
+    const text = this.pools.acquireDamageText(label, isCrit);
     text.position.set(x + (Math.random() - 0.5) * 32, y);
-    if (isCrit) text.scale.set(1.7);
     this.overlayLayer.addChild(text);
 
     this.floatingTexts.push({
@@ -958,8 +924,7 @@ export class StageRenderer {
   private spawnStarBurst(x: number, y: number, color: number, count: number): void {
     for (let i = 0; i < count; i++) {
       const useStar = i % 2 === 0;
-      const sprite = new Sprite(useStar ? this.vfxTex.starburst : this.vfxTex.softGlow);
-      sprite.anchor.set(0.5);
+      const sprite = this.pools.acquireParticleSprite(useStar ? this.vfxTex.starburst : this.vfxTex.softGlow);
       sprite.blendMode = 'add';
       sprite.tint = color;
       const baseScale = useStar ? 0.25 + Math.random() * 0.32 : 0.22 + Math.random() * 0.34;
@@ -984,8 +949,7 @@ export class StageRenderer {
 
   private spawnSmokeRing(x: number, y: number, count: number, tint = 0xe7d3b1): void {
     for (let i = 0; i < count; i++) {
-      const sprite = new Sprite(this.vfxTex.smokePuff);
-      sprite.anchor.set(0.5);
+      const sprite = this.pools.acquireParticleSprite(this.vfxTex.smokePuff);
       sprite.tint = tint;
       const baseScale = 0.32 + Math.random() * 0.35;
       sprite.scale.set(baseScale);
@@ -1008,8 +972,7 @@ export class StageRenderer {
   }
 
   private spawnDustPuff(x: number, y: number): void {
-    const sprite = new Sprite(this.vfxTex.smokePuff);
-    sprite.anchor.set(0.5);
+    const sprite = this.pools.acquireParticleSprite(this.vfxTex.smokePuff);
     sprite.tint = 0xe7d3b1;
     sprite.alpha = 0.55;
     sprite.scale.set(0.24);
@@ -1044,9 +1007,7 @@ export class StageRenderer {
 
   private spawnCoinDrops(x: number, y: number, count: number): void {
     for (let i = 0; i < count; i++) {
-      const gfx = new Graphics();
-      gfx.circle(0, 0, 8).fill({ color: 0xfacc15 }).stroke({ width: 2.5, color: 0x92400e });
-      gfx.circle(-2, -2, 2.5).fill({ color: 0xfef9c3 });
+      const gfx = this.pools.acquireCoinGfx();
       gfx.position.set(x, y);
       this.vfxLayer.addChild(gfx);
 
@@ -1419,8 +1380,7 @@ export class StageRenderer {
       m.trailTimer -= dt;
       if (m.trailTimer <= 0) {
         m.trailTimer = 0.025;
-        const smoke = new Sprite(this.vfxTex.smokePuff);
-        smoke.anchor.set(0.5);
+        const smoke = this.pools.acquireParticleSprite(this.vfxTex.smokePuff);
         smoke.tint = 0xfb923c;
         smoke.scale.set(0.45);
         smoke.position.set(m.x - 10, m.y - 10);
@@ -1539,8 +1499,7 @@ export class StageRenderer {
     for (const item of this.floatingTexts) {
       item.life += dt;
       if (item.life >= item.maxLife) {
-        this.overlayLayer.removeChild(item.text);
-        item.text.destroy();
+        this.pools.releaseDamageText(item.text);
         continue;
       }
       const p = item.life / item.maxLife;
@@ -1562,8 +1521,7 @@ export class StageRenderer {
     for (const p of this.particles) {
       p.life += dt;
       if (p.life >= p.maxLife) {
-        p.sprite.parent?.removeChild(p.sprite);
-        p.sprite.destroy();
+        this.pools.releaseParticleSprite(p.sprite);
         continue;
       }
       const t = p.life / p.maxLife;
@@ -1624,8 +1582,7 @@ export class StageRenderer {
         const dy = targetY - c.gfx.y;
         const dist = Math.hypot(dx, dy);
         if (dist < 24 || c.life > 1.3) {
-          this.vfxLayer.removeChild(c.gfx);
-          c.gfx.destroy();
+          this.pools.releaseCoinGfx(c.gfx);
           continue;
         }
         c.gfx.x += (dx / dist) * 780 * dt;

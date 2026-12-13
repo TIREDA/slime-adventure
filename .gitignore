@@ -9,6 +9,8 @@ scripts/.sim-out.mjs
 # Large binaries & local Android inspection artifacts
 .android-setup-*/
 apk-inspection/
+adb-diagnostics/
+ce-level-check.png
 *.apk
 *.zip
 

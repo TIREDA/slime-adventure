@@ -156,8 +156,8 @@ export class BigNumber {
   }
 
   public floor(): BigNumber {
-    if (this.exponent >= 15) return this;
-    if (this.exponent < 0) return BigNumber.ZERO;
+    if (this.mantissa === 0 || this.exponent >= 15) return this;
+    if (this.exponent < 0) return this.mantissa < 0 ? new BigNumber(-1, 0) : BigNumber.ZERO;
     return new BigNumber(Math.floor(this.toNumber()), 0);
   }
 
@@ -177,9 +177,14 @@ export class BigNumber {
       return `${sign}${val.toFixed(1).replace(/\.0$/, '')}`;
     }
 
-    const tier = Math.floor(absExp / 3);
-    const scaled = Math.abs(this.mantissa) * Math.pow(10, absExp - tier * 3);
-    const numStr = scaled >= 100 ? scaled.toFixed(0) : scaled >= 10 ? scaled.toFixed(1) : scaled.toFixed(decimals);
+    let tier = Math.floor(absExp / 3);
+    let scaled = Math.abs(this.mantissa) * Math.pow(10, absExp - tier * 3);
+    let numStr = scaled >= 100 ? scaled.toFixed(0) : scaled >= 10 ? scaled.toFixed(1) : scaled.toFixed(decimals);
+    if (Number(numStr) >= 1000) {
+      tier += 1;
+      scaled = 1;
+      numStr = scaled.toFixed(decimals);
+    }
 
     if (tier < STANDARD_SUFFIXES.length) {
       return `${sign}${numStr}${STANDARD_SUFFIXES[tier]}`;

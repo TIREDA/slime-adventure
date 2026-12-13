@@ -1,13 +1,12 @@
-import { BigNumber, BigNumberJSON } from './BigNumber';
+import { BigNumber } from './BigNumber';
 import {
-  CollectionSaveData,
   CollectionSystem,
   CombatBonuses,
   EnhanceSummary,
   GachaPullResult,
   getScaledBonus,
 } from './CollectionSystem';
-import { EndgameSaveData, EndgameSystem } from './EndgameSystem';
+import { EndgameSystem } from './EndgameSystem';
 import { EventBus } from './EventBus';
 import {
   BuyMode,
@@ -18,8 +17,17 @@ import {
   computeHeroStats,
   createInitialStatLevels,
 } from './GrowthSystem';
-import { MetaProgressSystem, MetaSaveData } from './MetaProgressSystem';
-import { ActiveQuestView, QuestSaveData, QuestSystem } from './QuestSystem';
+import { MetaProgressSystem } from './MetaProgressSystem';
+import { ActiveQuestView, QuestSystem } from './QuestSystem';
+import {
+  AnySaveData,
+  OfflineRewardInfo,
+  SaveDataV1,
+  SaveDataV2,
+  SaveDataV3,
+  SaveDataV4,
+  parseSaveData,
+} from './SaveProtocol';
 import {
   COMPANION_CATALOG,
   CompanionId,
@@ -35,6 +43,7 @@ import { BOSS_TIME_LIMIT_SEC, WAVES_PER_STAGE, getMonsterStats, getStageMeta } f
 
 export type BattlePhase = 'MARCHING' | 'FIGHTING' | 'BOSS_FIGHT' | 'DUNGEON_FIGHT';
 export type { CompanionId, DungeonId, SkillId, SlimeId };
+export type { AnySaveData, OfflineRewardInfo, SaveDataV1, SaveDataV2, SaveDataV3, SaveDataV4 };
 
 export interface ActiveSkillRuntime {
   id: SkillId;
@@ -97,11 +106,6 @@ export interface ProjectileEntity {
   color: number;
   damage: BigNumber;
   isCrit: boolean;
-}
-
-export interface OfflineRewardInfo {
-  minutes: number;
-  gold: BigNumber;
 }
 
 export interface DungeonResultModalInfo {
@@ -218,55 +222,6 @@ export interface BattleSnapshot {
   activeBoss: { name: string; hp: BigNumber; maxHp: BigNumber } | null;
 }
 
-export interface SaveDataV4 {
-  version: 4;
-  savedAt: number;
-  stageIndex: number;
-  isLooping: boolean;
-  gold: BigNumberJSON;
-  gems: number;
-  statLevels: StatLevels;
-  collection: CollectionSaveData;
-  quests: QuestSaveData;
-  meta: MetaSaveData;
-  endgame: EndgameSaveData;
-}
-
-export interface SaveDataV3 {
-  version: 3;
-  savedAt: number;
-  stageIndex: number;
-  isLooping: boolean;
-  gold: BigNumberJSON;
-  gems: number;
-  statLevels: StatLevels;
-  collection: CollectionSaveData;
-  quests: QuestSaveData;
-  meta: MetaSaveData;
-}
-
-export interface SaveDataV2 {
-  version: 2;
-  savedAt: number;
-  stageIndex: number;
-  isLooping: boolean;
-  gold: BigNumberJSON;
-  gems: number;
-  statLevels: StatLevels;
-  collection: CollectionSaveData;
-  quests: QuestSaveData;
-}
-
-export interface SaveDataV1 {
-  version: 1;
-  savedAt: number;
-  stageIndex: number;
-  isLooping: boolean;
-  gold: BigNumberJSON;
-  gems: number;
-  statLevels: StatLevels;
-}
-
 export const HERO_X = 108;
 export const GROUND_Y = 305;
 const MELEE_STOP_X = HERO_X + 74;
@@ -333,35 +288,19 @@ export class BattleEngine {
   private heroAttackCount = 0;
   private companionAttackCount = 0;
 
-  constructor(initialSave?: SaveDataV1 | SaveDataV2 | SaveDataV3 | SaveDataV4 | null) {
-    if (
-      initialSave &&
-      (initialSave.version === 1 ||
-        initialSave.version === 2 ||
-        initialSave.version === 3 ||
-        initialSave.version === 4)
-    ) {
-      this.stageIndex = Math.max(1, initialSave.stageIndex || 1);
-      this.isLooping = Boolean(initialSave.isLooping);
-      this.gold = BigNumber.from(initialSave.gold);
-      this.gems = Math.max(0, Math.floor(initialSave.gems || 0));
-      this.statLevels = { ...createInitialStatLevels(), ...initialSave.statLevels };
-      const hasV2 = initialSave.version === 2 || initialSave.version === 3 || initialSave.version === 4;
-      const hasV3 = initialSave.version === 3 || initialSave.version === 4;
-      this.collection = new CollectionSystem(hasV2 ? initialSave.collection : null);
-      this.quests = new QuestSystem(hasV2 ? initialSave.quests : null);
-      this.meta = new MetaProgressSystem(hasV3 ? initialSave.meta : null);
-      this.endgame = new EndgameSystem(initialSave.version === 4 ? initialSave.endgame : null);
-
-      if (initialSave.savedAt && initialSave.savedAt > 0) {
-        const diffMinutes = Math.floor((Date.now() - initialSave.savedAt) / 60_000);
-        if (diffMinutes >= 1) {
-          const cappedMin = Math.min(480, diffMinutes);
-          const monsterGold = getMonsterStats(this.stageIndex, false).goldDrop;
-          const rewardGold = monsterGold.mul(14 * 0.8 * cappedMin).floor().max(1);
-          this.pendingOfflineReward = { minutes: cappedMin, gold: rewardGold };
-        }
-      }
+  constructor(initialSave?: AnySaveData | null) {
+    const parsed = parseSaveData(initialSave);
+    if (parsed) {
+      this.stageIndex = parsed.stageIndex;
+      this.isLooping = parsed.isLooping;
+      this.gold = parsed.gold;
+      this.gems = parsed.gems;
+      this.statLevels = parsed.statLevels;
+      this.collection = new CollectionSystem(parsed.collection);
+      this.quests = new QuestSystem(parsed.quests);
+      this.meta = new MetaProgressSystem(parsed.meta);
+      this.endgame = new EndgameSystem(parsed.endgame);
+      this.pendingOfflineReward = parsed.offlineReward;
     } else {
       this.collection = new CollectionSystem(null);
       this.quests = new QuestSystem(null);

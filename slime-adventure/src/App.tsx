@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Castle,
   Coins,
@@ -51,6 +51,55 @@ const SAVE_STORAGE_KEY = 'slime_adventure_save_v1';
 
 type BottomTab = 'stats' | 'slimes' | 'equip' | 'dungeons' | 'gacha';
 
+const MemoSlimeRosterPanel = memo(
+  ({ engine, onMutate }: { engine: BattleEngine; onMutate: (msg?: string) => void; syncKey: string }) => (
+    <SlimeRosterPanel engine={engine} onMutate={onMutate} />
+  )
+);
+
+const MemoEquipAndSkillPanel = memo(
+  ({ engine, onMutate }: { engine: BattleEngine; onMutate: (msg?: string) => void; syncKey: string }) => (
+    <EquipAndSkillPanel engine={engine} onMutate={onMutate} />
+  )
+);
+
+const MemoDungeonPanel = memo(
+  ({ engine, onMutate }: { engine: BattleEngine; onMutate: (msg?: string) => void; syncKey: string }) => (
+    <DungeonPanel engine={engine} onMutate={onMutate} />
+  )
+);
+
+const MemoGachaShopPanel = memo(
+  ({
+    engine,
+    gems,
+    onPull,
+  }: {
+    engine: BattleEngine;
+    gems: number;
+    onPull: (pool: PoolType, pulls: 11 | 35) => void;
+    syncKey: string;
+  }) => <GachaShopPanel engine={engine} gems={gems} onPull={onPull} />
+);
+
+function encodeSaveBase64(raw: string): string {
+  const bytes = new TextEncoder().encode(raw);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function decodeSaveBase64(encoded: string): string {
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 function loadSavedData(): SaveDataV1 | SaveDataV2 | SaveDataV3 | SaveDataV4 | null {
   try {
     const raw = localStorage.getItem(SAVE_STORAGE_KEY);
@@ -86,15 +135,16 @@ export function App() {
   const [saveCodeInput, setSaveCodeInput] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [gachaModal, setGachaModal] = useState<{ pool: PoolType; results: GachaPullResult[] } | null>(null);
+  const [panelRev, setPanelRev] = useState(0);
 
-  const showToast = (msg?: string) => {
+  const showToast = useCallback((msg?: string) => {
     if (!msg) return;
     setToastMsg(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2000);
-  };
+  }, []);
 
-  const persistNow = () => {
+  const persistNow = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
     try {
@@ -102,15 +152,19 @@ export function App() {
     } catch {
       // ignore
     }
-  };
+  }, []);
 
-  const refreshAndPersist = (msg?: string) => {
-    if (engineRef.current) {
-      setSnapshot(engineRef.current.getSnapshot());
-      persistNow();
-    }
-    showToast(msg);
-  };
+  const refreshAndPersist = useCallback(
+    (msg?: string) => {
+      if (engineRef.current) {
+        setSnapshot(engineRef.current.getSnapshot());
+        setPanelRev((r) => r + 1);
+        persistNow();
+      }
+      showToast(msg);
+    },
+    [persistNow, showToast]
+  );
 
   useEffect(() => {
     const unlockAudio = () => {
@@ -139,8 +193,9 @@ export function App() {
     if (!engine) return;
 
     const uiTimer = window.setInterval(() => {
+      if (document.hidden) return;
       setSnapshot(engine.getSnapshot());
-    }, 66);
+    }, 125);
 
     const saveTimer = window.setInterval(persistNow, 5000);
     window.addEventListener('beforeunload', persistNow);
@@ -150,7 +205,7 @@ export function App() {
       window.clearInterval(saveTimer);
       window.removeEventListener('beforeunload', persistNow);
     };
-  }, []);
+  }, [persistNow]);
 
   const stopHoldUpgrade = () => {
     if (holdTimerRef.current !== null) {
@@ -209,7 +264,7 @@ export function App() {
 
   const handleExportSaveCode = async () => {
     const raw = JSON.stringify(engineRef.current!.exportSave());
-    const encoded = btoa(unescape(encodeURIComponent(raw)));
+    const encoded = encodeSaveBase64(raw);
     setSaveCodeInput(encoded);
     try {
       await navigator.clipboard.writeText(encoded);
@@ -221,7 +276,7 @@ export function App() {
 
   const handleImportSaveCode = () => {
     try {
-      const decoded = decodeURIComponent(escape(atob(saveCodeInput.trim())));
+      const decoded = decodeSaveBase64(saveCodeInput.trim());
       const parsed = JSON.parse(decoded) as SaveDataV4;
       if (!parsed || typeof parsed.version !== 'number') {
         showToast('存档码格式无效');
@@ -266,18 +321,21 @@ export function App() {
     }
   };
 
-  const handlePullGacha = (pool: PoolType, pulls: 11 | 35) => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    const results = engine.pullGacha(pool, pulls);
-    if (!results) {
-      showToast('钻石不足，推关、打副本或领任务可得钻石');
-      return;
-    }
-    soundFX.playUpgrade();
-    setGachaModal({ pool, results });
-    refreshAndPersist();
-  };
+  const handlePullGacha = useCallback(
+    (pool: PoolType, pulls: 11 | 35) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const results = engine.pullGacha(pool, pulls);
+      if (!results) {
+        showToast('钻石不足，推关、打副本或领任务可得钻石');
+        return;
+      }
+      soundFX.playUpgrade();
+      setGachaModal({ pool, results });
+      refreshAndPersist();
+    },
+    [refreshAndPersist, showToast]
+  );
 
   const handleClaimOffline = () => {
     const engine = engineRef.current;
@@ -645,11 +703,34 @@ export function App() {
             </>
           )}
 
-          {activeTab === 'slimes' && <SlimeRosterPanel engine={engine} onMutate={refreshAndPersist} />}
-          {activeTab === 'equip' && <EquipAndSkillPanel engine={engine} onMutate={refreshAndPersist} />}
-          {activeTab === 'dungeons' && <DungeonPanel engine={engine} onMutate={refreshAndPersist} />}
+          {activeTab === 'slimes' && (
+            <MemoSlimeRosterPanel
+              engine={engine}
+              onMutate={refreshAndPersist}
+              syncKey={`${panelRev}-${snapshot.crystals}-${snapshot.gems}`}
+            />
+          )}
+          {activeTab === 'equip' && (
+            <MemoEquipAndSkillPanel
+              engine={engine}
+              onMutate={refreshAndPersist}
+              syncKey={`${panelRev}-${snapshot.forks}-${snapshot.gems}`}
+            />
+          )}
+          {activeTab === 'dungeons' && (
+            <MemoDungeonPanel
+              engine={engine}
+              onMutate={refreshAndPersist}
+              syncKey={`${panelRev}-${snapshot.gems}-${snapshot.crystals}-${snapshot.forks}`}
+            />
+          )}
           {activeTab === 'gacha' && (
-            <GachaShopPanel engine={engine} gems={snapshot.gems} onPull={handlePullGacha} />
+            <MemoGachaShopPanel
+              engine={engine}
+              gems={snapshot.gems}
+              onPull={handlePullGacha}
+              syncKey={`${panelRev}-${snapshot.gems}`}
+            />
           )}
         </main>
 
