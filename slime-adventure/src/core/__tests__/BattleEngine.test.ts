@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { BattleEngine, SaveDataV1, SaveDataV5 } from '../BattleEngine';
+﻿import { describe, expect, it } from 'vitest';
+import { BattleEngine, SaveDataV1, SaveDataV6 } from '../BattleEngine';
 import { EndgameSystem, RELIC_CATALOG, RESEARCH_CATALOG } from '../EndgameSystem';
 
 describe('BattleEngine 存档兼容与核心流转', () => {
-  it('兼容 V1 旧存档并升级导出为 V5', () => {
+  it('兼容 V1 旧存档并升级导出为 V6', () => {
     const v1: SaveDataV1 = {
       version: 1,
       savedAt: Date.now() - 60_000,
@@ -21,8 +21,8 @@ describe('BattleEngine 存档兼容与核心流转', () => {
     expect(engine.gems).toBe(1200);
     expect(engine.gold.toNumber()).toBeCloseTo(50_000, 0);
 
-    const exported: SaveDataV5 = engine.exportSave();
-    expect(exported.version).toBe(5);
+    const exported: SaveDataV6 = engine.exportSave();
+    expect(exported.version).toBe(6);
     expect(exported.stageIndex).toBe(5);
     expect(exported.maxStageReached).toBe(5);
     expect(exported.endgame).toBeDefined();
@@ -105,3 +105,4 @@ describe('BattleEngine 存档兼容与核心流转', () => {
     expect(afterRes.atkMult).toBeGreaterThan(afterRelic.atkMult);
   });
 });
+

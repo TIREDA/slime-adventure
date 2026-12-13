@@ -41,8 +41,8 @@ export interface SummonMetaSaveData {
   pools: Record<'equip' | 'skill' | 'companion', SummonPoolMetaSave>;
 }
 
-export interface SaveDataV5 {
-  version: 5;
+export interface SaveDataV6 {
+  version: 6;
   savedAt: number;
   stageIndex: number;
   maxStageReached: number;
@@ -58,6 +58,23 @@ export interface SaveDataV5 {
   summon: SummonMetaSaveData | null;
 }
 
+export interface SaveDataV5 {
+  version: 5;
+  savedAt: number;
+  stageIndex: number;
+  maxStageReached: number;
+  isLooping: boolean;
+  gold: BigNumberJSON;
+  gems: number;
+  statLevels: Partial<StatLevels>;
+  collection: CollectionSaveData;
+  quests: QuestSaveData;
+  meta: MetaSaveData;
+  endgame: EndgameSaveData;
+  shop: ShopSaveData | null;
+  summon: SummonMetaSaveData | null;
+}
+
 export interface SaveDataV4 {
   version: 4;
   savedAt: number;
@@ -65,7 +82,7 @@ export interface SaveDataV4 {
   isLooping: boolean;
   gold: BigNumberJSON;
   gems: number;
-  statLevels: StatLevels;
+  statLevels: Partial<StatLevels>;
   collection: CollectionSaveData;
   quests: QuestSaveData;
   meta: MetaSaveData;
@@ -79,7 +96,7 @@ export interface SaveDataV3 {
   isLooping: boolean;
   gold: BigNumberJSON;
   gems: number;
-  statLevels: StatLevels;
+  statLevels: Partial<StatLevels>;
   collection: CollectionSaveData;
   quests: QuestSaveData;
   meta: MetaSaveData;
@@ -92,7 +109,7 @@ export interface SaveDataV2 {
   isLooping: boolean;
   gold: BigNumberJSON;
   gems: number;
-  statLevels: StatLevels;
+  statLevels: Partial<StatLevels>;
   collection: CollectionSaveData;
   quests: QuestSaveData;
 }
@@ -104,10 +121,10 @@ export interface SaveDataV1 {
   isLooping: boolean;
   gold: BigNumberJSON;
   gems: number;
-  statLevels: StatLevels;
+  statLevels: Partial<StatLevels>;
 }
 
-export type AnySaveData = SaveDataV1 | SaveDataV2 | SaveDataV3 | SaveDataV4 | SaveDataV5;
+export type AnySaveData = SaveDataV1 | SaveDataV2 | SaveDataV3 | SaveDataV4 | SaveDataV5 | SaveDataV6;
 
 export interface ParsedSaveState {
   stageIndex: number;
@@ -147,23 +164,26 @@ export function parseSaveData(initialSave?: AnySaveData | null, now = Date.now()
       initialSave.version !== 2 &&
       initialSave.version !== 3 &&
       initialSave.version !== 4 &&
-      initialSave.version !== 5)
+      initialSave.version !== 5 &&
+      initialSave.version !== 6)
   ) {
     return null;
   }
 
   const stageIndex = Math.max(1, initialSave.stageIndex || 1);
   const maxStageReached =
-    initialSave.version === 5
+    initialSave.version === 5 || initialSave.version === 6
       ? Math.max(stageIndex, initialSave.maxStageReached || 1)
       : stageIndex;
   const collection = initialSave.version === 1 ? null : initialSave.collection;
   const quests = initialSave.version === 1 ? null : initialSave.quests;
   const meta = initialSave.version === 1 || initialSave.version === 2 ? null : initialSave.meta;
   const endgame =
-    initialSave.version === 4 || initialSave.version === 5 ? initialSave.endgame : null;
-  const shop = initialSave.version === 5 ? (initialSave.shop ?? null) : null;
-  const summon = initialSave.version === 5 ? (initialSave.summon ?? null) : null;
+    initialSave.version === 4 || initialSave.version === 5 || initialSave.version === 6
+      ? initialSave.endgame
+      : null;
+  const shop = initialSave.version === 5 || initialSave.version === 6 ? (initialSave.shop ?? null) : null;
+  const summon = initialSave.version === 5 || initialSave.version === 6 ? (initialSave.summon ?? null) : null;
   const offlineCapMinutes = shop?.privileges?.offlineCap12h ? 720 : 480;
 
   return {

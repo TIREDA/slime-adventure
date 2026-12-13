@@ -1,5 +1,5 @@
 import { BattleEngine } from '../src/core/BattleEngine.ts';
-import { StatKey } from '../src/core/GrowthSystem.ts';
+import { ADVANCED_STAT_KEYS, StatKey } from '../src/core/GrowthSystem.ts';
 import { STAGE_PASS_MILESTONES } from '../src/data/shop.ts';
 
 /**
@@ -8,9 +8,8 @@ import { STAGE_PASS_MILESTONES } from '../src/data/shop.ts';
  * 1. 0 氪路线：纯免费推关、做任务、买属性、抽卡
  * 2. 微氪路线：在到达 1-5 后模拟购入「首充 ¥6 + 月卡 ¥30 + 推关战令 ¥30」，验收微氪领先幅度守在 3 ~ 6 关
  */
-function runSimulation(mode: 'f2p' | 'light_spender') {
+function runSimulation(mode: 'f2p' | 'light_spender', SIM_MINUTES = 30) {
   const engine = new BattleEngine(null);
-  const SIM_MINUTES = 30;
   const DT = 0.2;
   const TOTAL_STEPS = Math.floor((SIM_MINUTES * 60) / DT);
   const poolOrder = ['equip', 'skill', 'companion'] as const;
@@ -22,7 +21,7 @@ function runSimulation(mode: 'f2p' | 'light_spender') {
     totalStatUpgrades += levelsGained;
   });
 
-  console.log(`\n=== ${mode === 'f2p' ? '0 氪路线' : '微氪路线（首充+月卡+战令）'} · 30分钟自动压测 ===`);
+  console.log(`\n=== ${mode === 'f2p' ? '0 氪路线' : '微氪路线（首充+月卡+战令）'} · ${SIM_MINUTES}分钟自动压测 ===`);
   console.log('时间  | 关卡 | 攻击力   | 血量     | 钻石 | 金币     | 状态');
   console.log('------------------------------------------------------------------');
 
@@ -58,7 +57,7 @@ function runSimulation(mode: 'f2p' | 'light_spender') {
         }
       }
 
-      // 攒够 500 钻自动 11 连抽 + 一键强化 + 穿最强装
+      // 通关 2-10 后自动购买进阶 6 项，并用特性点洗练 + 重铸石重铸装备\r\n      if (engine.maxStageReached >= 21) {\r\n        for (const key of ADVANCED_STAT_KEYS) engine.upgradeStat(key, 1);\r\n        if (engine.endgame.traitPoints >= 30) engine.rerollTraits(false);\r\n      }\r\n\r\n      // 攒够 500 钻自动 11 连抽 + 一键强化 + 穿最强装
       if (engine.gems >= 500) {
         const pool = poolOrder[poolCursor % poolOrder.length];
         poolCursor += 1;
@@ -89,7 +88,7 @@ function runSimulation(mode: 'f2p' | 'light_spender') {
   const end = engine.getSnapshot();
   console.log('------------------------------------------------------------------');
   console.log(
-    `压测结束：30分钟到达 ${end.stageLabel}（第 ${end.maxStageReached} 关），有效升级 ${totalStatUpgrades} 级，ATK=${end.stats.atk.format()}，HP=${end.stats.maxHp.format()}，暴击率=${(
+    `压测结束：${SIM_MINUTES}分钟到达 ${end.stageLabel}（第 ${end.maxStageReached} 关），有效升级 ${totalStatUpgrades} 级，ATK=${end.stats.atk.format()}，HP=${end.stats.maxHp.format()}，暴击率=${(
       end.stats.critRate * 100
     ).toFixed(1)}%`
   );
@@ -102,3 +101,7 @@ const deltaStages = spender.maxStageReached - f2p.maxStageReached;
 console.log(
   `\n>>> 双轨难度守恒结论：0氪 ${f2p.stageLabel} vs 微氪 ${spender.stageLabel}，微氪领先 ${deltaStages} 关（目标区间 3 ~ 6 关）`
 );
+
+// Phase 2：60 分钟长线压测（验证进阶 6 项解锁后第 3~5 大关平滑，无数值崩盘）
+const long = runSimulation('f2p', 60);
+console.log(`>>> 60 分钟 0 氪长线：到达 ${long.stageLabel}（第 ${long.maxStageReached} 关）`);

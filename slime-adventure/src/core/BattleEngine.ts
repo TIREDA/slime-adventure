@@ -8,7 +8,7 @@ import {
   getScaledBonus,
   resolveAnimationTier,
 } from './CollectionSystem';
-import { EndgameSystem } from './EndgameSystem';
+import { EndgameSystem, TRAIT_PRESET2_UNLOCK_GEMS } from './EndgameSystem';
 import { EventBus } from './EventBus';
 import {
   BuyMode,
@@ -18,6 +18,7 @@ import {
   calculatePurchasePlan,
   computeHeroStats,
   createInitialStatLevels,
+  isStatUnlocked,
 } from './GrowthSystem';
 import { MetaProgressSystem } from './MetaProgressSystem';
 import { ActiveQuestView, QuestSystem } from './QuestSystem';
@@ -29,6 +30,7 @@ import {
   SaveDataV3,
   SaveDataV4,
   SaveDataV5,
+  SaveDataV6,
   ShopSaveData,
   SummonMetaSaveData,
   parseSaveData,
@@ -36,9 +38,12 @@ import {
 import {
   COMPANION_CATALOG,
   CompanionId,
+  CompanionPersonalityId,
   PoolType,
+  ProjectileTemplate,
   SKILL_CATALOG,
   SkillId,
+  WEAPON_CATALOG,
 } from '../data/catalog';
 import { BlessingId, DUNGEON_CATALOG, DungeonId } from '../data/dungeons';
 import { SLIME_CATALOG, SlimeId } from '../data/slimes';
@@ -58,9 +63,19 @@ export type {
   SaveDataV3,
   SaveDataV4,
   SaveDataV5,
+  SaveDataV6,
   ShopSaveData,
   SummonMetaSaveData,
 };
+
+export interface SixMultiplierBreakdown {
+  m1_baseAtk: BigNumber;
+  m2_equipAndCatalog: number;
+  m3_slimeLegion: number;
+  m4_endgameBuild: number;
+  m5_bossMult: number;
+  m6_tempBuff: number;
+}
 
 export interface ActiveSkillRuntime {
   id: SkillId;
@@ -75,6 +90,7 @@ export interface ActiveSkillRuntime {
 export interface CompanionRuntime {
   id: CompanionId;
   name: string;
+  personality: CompanionPersonalityId;
   offsetX: number;
   offsetY: number;
   attackInterval: number;
@@ -109,6 +125,8 @@ export interface MonsterEntity {
   hitFlashTimer: number;
   knockbackOffset: number;
   slowTimer: number;
+  armorBreakTimer?: number;
+  armorBreakBonus?: number;
   isMoving: boolean;
   alive: boolean;
 }
@@ -162,6 +180,8 @@ export interface BattleEvents {
   };
   heroAttacked: {
     isCrit: boolean;
+    projectileTemplate?: ProjectileTemplate;
+    isDoubleShot?: boolean;
   };
   companionAttacked: {
     id: CompanionId;
@@ -312,6 +332,9 @@ export class BattleEngine {
   private heroRegenAccum = 0;
   private heroAttackCount = 0;
   private companionAttackCount = 0;
+  private waveGemsStolen = 0;
+  private unyieldingUsedThisWave = false;
+  private invincibleTimer = 0;
 
   constructor(initialSave?: AnySaveData | null) {
     const parsed = parseSaveData(initialSave);
@@ -345,9 +368,9 @@ export class BattleEngine {
     this.startMarch(false);
   }
 
-  public exportSave(): SaveDataV5 {
+  public exportSave(): SaveDataV6 {
     return {
-      version: 5,
+      version: 6,
       savedAt: Date.now(),
       stageIndex: this.stageIndex,
       maxStageReached: this.maxStageReached,
@@ -506,8 +529,51 @@ export class BattleEngine {
     return true;
   }
 
-  public rerollTraits(): { ok: boolean; msg: string } {
-    const res = this.endgame.rerollTraits();
+  public rerollTraits(forceConfirm = false): { ok: boolean; msg: string; needConfirm?: boolean } {
+    const res = this.endgame.rerollTraits(forceConfirm);
+    if (res.ok) this.recomputeStats();
+    return res;
+  }
+
+  public switchTraitPreset(index: 0 | 1): { ok: boolean; msg: string } {
+    const res = this.endgame.switchTraitPreset(index, this.maxStageReached);
+    if (res.ok) this.recomputeStats();
+    return res;
+  }
+
+  public unlockTraitPreset2WithGems(): { ok: boolean; msg: string } {
+    if (this.endgame.isTraitPreset2Unlocked(this.maxStageReached)) {
+      this.endgame.unlockTraitPreset2();
+      return { ok: true, msg: '方案 2 已解锁' };
+    }
+    if (this.gems < TRAIT_PRESET2_UNLOCK_GEMS) {
+      return { ok: false, msg: `需要 ${TRAIT_PRESET2_UNLOCK_GEMS} 钻石解锁特性方案 2` };
+    }
+    this.gems -= TRAIT_PRESET2_UNLOCK_GEMS;
+    this.endgame.unlockTraitPreset2();
+    return { ok: true, msg: '成功解锁特性方案 2！' };
+  }
+
+  public resolveEquipPendingAffixes(itemId: string, accept: boolean): boolean {
+    const ok = this.collection.resolvePendingAffixes(itemId, accept);
+    if (ok) this.recomputeStats();
+    return ok;
+  }
+
+  public reforgeEquipAffixes(
+    itemId: string,
+    lockedIndices: number[] = []
+  ): { ok: boolean; msg: string; cost: number } {
+    const res = this.collection.reforgeEquipAffixes(itemId, lockedIndices);
+    if (res.ok) this.recomputeStats();
+    return res;
+  }
+
+  public extractEquipAffixes(
+    fromId: string,
+    toId: string
+  ): { ok: boolean; msg: string; cost: number } {
+    const res = this.collection.extractEquipAffixes(fromId, toId);
     if (res.ok) this.recomputeStats();
     return res;
   }
@@ -759,12 +825,26 @@ export class BattleEngine {
     const aliveTargets = this.monsters.filter((m) => m.alive && m.x <= ATTACK_RANGE_MAX_X);
     if (aliveTargets.length === 0) return false;
 
-    skill.remaining = skill.cooldown;
+    const skillDef = SKILL_CATALOG.find((s) => s.id === skillId);
+    const skillState = this.collection.getItemState(skillId);
+    const traitVal = skillDef
+      ? skillState.level >= 50
+        ? skillDef.signatureTrait.awake50Value
+        : skillState.level >= 20
+          ? skillDef.signatureTrait.awake20Value
+          : skillDef.signatureTrait.baseValue
+      : 0;
+
+    // 技能冷却应用进阶技能急速 + 套装/元素/种族共鸣 CDR（总上限 55%）
+    const totalCdr = Math.min(0.55, this.stats.advanced.skillHasteCdr + this.bonuses.skillCdrAdd);
+    const effectiveCooldown = Math.max(1.0, skill.cooldown * (1 - totalCdr));
+    skill.remaining = effectiveCooldown;
+
     // 遗物流派机制③：奥术回响流（装备史莱姆面具或巨龙雕像，35% 概率返还 40% 冷却并爆波）
     const maskId = this.endgame.equippedRelics.mask;
     const statueId = this.endgame.equippedRelics.statue;
     if ((maskId === 'rel_mask_skill' || statueId === 'rel_stat_skill') && Math.random() < 0.35) {
-      skill.remaining = skill.cooldown * 0.6;
+      skill.remaining = effectiveCooldown * 0.6;
       this.events.emit('relicProc', {
         kind: 'skill_echo',
         label: '✦ 奥术回响 -40%CD',
@@ -772,8 +852,23 @@ export class BattleEngine {
       });
     }
 
+    // 装备传奇词条【冷却清零】：8% 概率瞬间刷新全部技能冷却
+    if (this.bonuses.affixSummary.hasCdReset && Math.random() < 0.08) {
+      for (const s of this.activeSkills) s.remaining = 0;
+    }
+
     const targetSnapshot = aliveTargets.map((m) => ({ id: m.id, x: m.x, y: m.y }));
     this.events.emit('skillCast', { skillId, targets: targetSnapshot });
+
+    // 同伴性格【跟风怪】：主角放技能时白嫖一次协同攻击
+    const frontForCopycat = aliveTargets[0];
+    if (frontForCopycat) {
+      for (const comp of this.companions) {
+        if (comp.personality === 'copycat') {
+          this.fireCompanionProjectile(comp, frontForCopycat);
+        }
+      }
+    }
 
     if (skillId === 'rage') {
       this.rageTimer = 5.0;
@@ -797,23 +892,66 @@ export class BattleEngine {
           damage,
           isCrit,
         });
+        // 弹射果冻专属特性：概率追加 1 发弹射伤害至相邻目标
+        if (skillDef?.signatureTrait.kind === 'bounce' && aliveTargets.length > 1 && Math.random() < traitVal) {
+          const nextTarget = aliveTargets[(i + 1) % aliveTargets.length];
+          this.applyDamageToMonster(nextTarget, damage.mul(0.65).floor().max(1), isCrit, skillId);
+        }
       }
       return true;
     }
 
-    for (const target of aliveTargets) {
-      const isCrit = Math.random() < Math.min(1, this.getEffectiveCritRate() + 0.15);
+    const traitKind = skillDef?.signatureTrait.kind;
+    for (let idx = 0; idx < aliveTargets.length; idx++) {
+      const target = aliveTargets[idx];
+      const isLastBounce = traitKind === 'bounce' && idx === aliveTargets.length - 1;
+      const isCrit = isLastBounce || Math.random() < Math.min(1, this.getEffectiveCritRate() + 0.15);
       const variance = 0.94 + Math.random() * 0.12;
-      const mult = skill.damageMultiplier * (isCrit ? this.stats.critDmg : 1) * variance;
+      const bounceBonus = traitKind === 'bounce' ? 1 + idx * traitVal : 1;
+      const burnBonus = traitKind === 'burn_zone' ? 1 + traitVal : 1;
+      const mult = skill.damageMultiplier * bounceBonus * burnBonus * (isCrit ? this.stats.critDmg : 1) * variance;
       const damage = this.stats.atk.mul(mult).floor().max(1);
 
-      if (skillId === 'frost') target.slowTimer = 2.8;
+      if (skillId === 'frost' || traitKind === 'stun') {
+        target.slowTimer = Math.max(target.slowTimer, traitKind === 'stun' ? traitVal : 2.8);
+      }
+      if (traitKind === 'armor_break') {
+        target.armorBreakTimer = 4.0;
+        target.armorBreakBonus = Math.max(target.armorBreakBonus ?? 0, traitVal);
+      }
+
+      const wasAlive = target.alive;
       this.applyDamageToMonster(target, damage, isCrit, skillId);
+
+      // 击杀传染 / 碎冰二次溅射
+      if (traitKind === 'spread' && wasAlive && !target.alive) {
+        const highestHpTarget = this.monsters
+          .filter((m) => m.alive)
+          .sort((a, b) => (b.hp.gt(a.hp) ? 1 : -1))[0];
+        if (highestHpTarget) {
+          this.applyDamageToMonster(highestHpTarget, damage.mul(traitVal).floor().max(1), false, skillId);
+        }
+      }
     }
+
+    // 专属特性：命中返还 CD / 吸血 / 双影复刻
+    if (traitKind === 'cd_refund' && skill.remaining > 0) {
+      skill.remaining = Math.max(0.5, skill.remaining - aliveTargets.length * traitVal);
+    } else if (traitKind === 'lifesteal') {
+      this.heroHp = this.heroHp.add(this.stats.maxHp.mul(traitVal)).min(this.stats.maxHp);
+    } else if (traitKind === 'double_cast') {
+      const echoTargets = this.monsters.filter((m) => m.alive && m.x <= ATTACK_RANGE_MAX_X);
+      for (const t of echoTargets) {
+        const echoDmg = this.stats.atk.mul(skill.damageMultiplier * traitVal * 0.6).floor().max(1);
+        this.applyDamageToMonster(t, echoDmg, false, skillId);
+      }
+    }
+
     return true;
   }
 
   public upgradeStat(key: StatKey, mode: BuyMode): boolean {
+    if (!isStatUnlocked(key, this.maxStageReached)) return false;
     const plan = calculatePurchasePlan(key, this.statLevels[key], this.gold, mode);
     if (!plan.canAfford || plan.levelsToBuy <= 0) return false;
 
@@ -838,6 +976,7 @@ export class BattleEngine {
 
     if (this.rageTimer > 0) this.rageTimer = Math.max(0, this.rageTimer - clampedDt);
     if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - clampedDt);
+    if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - clampedDt);
 
     for (const s of this.activeSkills) {
       if (s.remaining > 0) s.remaining = Math.max(0, s.remaining - clampedDt);
@@ -855,6 +994,10 @@ export class BattleEngine {
       if (m.knockbackOffset > 0) m.knockbackOffset = Math.max(0, m.knockbackOffset - clampedDt * 92);
       if (m.attackAnimTimer > 0) m.attackAnimTimer = Math.max(0, m.attackAnimTimer - clampedDt);
       if (m.slowTimer > 0) m.slowTimer = Math.max(0, m.slowTimer - clampedDt);
+      if (m.armorBreakTimer && m.armorBreakTimer > 0) {
+        m.armorBreakTimer = Math.max(0, m.armorBreakTimer - clampedDt);
+        if (m.armorBreakTimer === 0) m.armorBreakBonus = 0;
+      }
     }
 
     if (this.phase === 'MARCHING') {
@@ -970,7 +1113,7 @@ export class BattleEngine {
       wavesPerStage: WAVES_PER_STAGE,
       isLooping: this.isLooping,
       bossTimer: Math.max(0, this.bossTimer),
-      bossTimeLimit: BOSS_TIME_LIMIT_SEC,
+      bossTimeLimit: BOSS_TIME_LIMIT_SEC + this.stats.advanced.bossTimeBonusSec,
       gold: this.gold,
       gems: this.gems,
       crystals: this.meta.crystals,
@@ -1174,8 +1317,28 @@ export class BattleEngine {
   }
 
   private getEffectiveCritRate(): number {
+    return Math.min(1, this.stats.critRate + (this.rageTimer > 0 ? 0.3 : 0));
+  }
+
+  /**
+   * 严格遵循铁律 2：全局 6 大加法乘区收束明细
+   * FinalDPS = M1(基础属性) × M2(装备与图鉴) × M3(军团持有) × M4(终局构筑) × M5(暴击与Boss) × M6(局内临时)
+   */
+  public getMultiplierBreakdown(): SixMultiplierBreakdown {
+    const base = computeHeroStats(this.statLevels);
+    const slimeB = this.meta.getSlimeBonuses();
+    const bless = this.meta.getBlessingMultipliers(this.shop.privileges.permanentBlessings);
     const end = this.endgame.getMultipliers();
-    return Math.min(1, this.stats.critRate + end.critRateAdd + (this.rageTimer > 0 ? 0.3 : 0));
+    const shopBadges = this.shop.getPermBadgeBonuses();
+
+    return {
+      m1_baseAtk: base.atk,
+      m2_equipAndCatalog: this.bonuses.equipAndCatalogAtkMult,
+      m3_slimeLegion: slimeB.atkMult,
+      m4_endgameBuild: end.atkMult + shopBadges.atk,
+      m5_bossMult: end.bossDmgMult + shopBadges.bossDmg + this.bonuses.bossDmgAdd + base.advanced.bossDmgBonus,
+      m6_tempBuff: bless.atkMult,
+    };
   }
 
   private calculateFinalStats(): ComputedStats {
@@ -1184,20 +1347,24 @@ export class BattleEngine {
     const bless = this.meta.getBlessingMultipliers(this.shop.privileges.permanentBlessings);
     const end = this.endgame.getMultipliers();
     const shopBadges = this.shop.getPermBadgeBonuses();
+
+    // 乘区 1 × 乘区 2 × 乘区 3 × 乘区 4 × 乘区 6（乘区 5 暴击与 Boss 在伤害结算时单次相乘）
     const atkMult =
-      this.bonuses.weaponEquipAtkMult *
-      this.bonuses.ownedAtkMult *
+      this.bonuses.equipAndCatalogAtkMult *
       slimeB.atkMult *
-      bless.atkMult *
-      (end.atkMult + shopBadges.atk);
-    const hpMult = this.bonuses.armorEquipHpMult * this.bonuses.ownedHpMult * slimeB.hpMult * end.hpMult;
+      (end.atkMult + shopBadges.atk) *
+      bless.atkMult;
+    const hpMult = this.bonuses.equipAndCatalogHpMult * slimeB.hpMult * end.hpMult;
+    const regenMult = hpMult * (1 + this.bonuses.affixSummary.hpRegenAdd);
+
     return {
       atk: base.atk.mul(atkMult).floor().max(1),
       maxHp: base.maxHp.mul(hpMult).floor().max(1),
-      hpRegen: base.hpRegen.mul(hpMult).floor().max(1),
-      aspd: Number((base.aspd * end.aspdMult).toFixed(2)),
-      critRate: Math.min(1, base.critRate + end.critRateAdd),
-      critDmg: base.critDmg + end.critDmgAdd,
+      hpRegen: base.hpRegen.mul(regenMult).floor().max(1),
+      aspd: Number((base.aspd * (end.aspdMult + this.bonuses.aspdAdd)).toFixed(2)),
+      critRate: Math.min(1, base.critRate + end.critRateAdd + this.bonuses.critRateAdd),
+      critDmg: base.critDmg + end.critDmgAdd + this.bonuses.critDmgAdd,
+      advanced: base.advanced,
     };
   }
 
@@ -1234,23 +1401,28 @@ export class BattleEngine {
     const prevCompTimers = new Map<CompanionId, number>();
     for (const c of this.companions) prevCompTimers.set(c.id, c.attackTimer);
 
-    this.companions = this.collection.equippedCompanions.map((id, idx) => {
-      const def = COMPANION_CATALOG.find((c) => c.id === id)!;
-      const st = this.collection.getItemState(id);
-      const offset = COMPANION_OFFSETS[idx % COMPANION_OFFSETS.length];
-      return {
-        id: def.id,
-        name: def.name,
-        offsetX: offset.x,
-        offsetY: offset.y,
-        attackInterval: def.attackInterval,
-        attackTimer: prevCompTimers.get(id) ?? 0.3 + idx * 0.15,
-        damageMultiplier: getScaledBonus(def.baseDamageMult, st.level),
-        projectileColor: def.projectileColor,
-        bodyColor: def.bodyColor,
-        spriteAsset: def.spriteAsset,
-      };
-    });
+    this.companions = this.collection.equippedCompanions
+      .map((id, idx): CompanionRuntime | null => {
+        const def = COMPANION_CATALOG.find((c) => c.id === id);
+        if (!def) return null;
+        const st = this.collection.getItemState(id);
+        const offset = COMPANION_OFFSETS[idx % COMPANION_OFFSETS.length];
+        const interval = def.personality === 'hothead' ? def.attackInterval / 1.25 : def.attackInterval;
+        return {
+          id: def.id,
+          name: def.name,
+          personality: def.personality,
+          offsetX: offset.x,
+          offsetY: offset.y,
+          attackInterval: Number(interval.toFixed(3)),
+          attackTimer: prevCompTimers.get(id) ?? 0.3 + idx * 0.15,
+          damageMultiplier: getScaledBonus(def.baseDamageMult, st.level),
+          projectileColor: def.projectileColor,
+          bodyColor: def.bodyColor,
+          spriteAsset: def.spriteAsset,
+        };
+      })
+      .filter((c) => c !== null) as CompanionRuntime[];
   }
 
   private getFrontAliveMonster(): MonsterEntity | null {
@@ -1268,20 +1440,44 @@ export class BattleEngine {
     const mult = (isCrit ? this.stats.critDmg : 1) * variance;
     const damage = this.stats.atk.mul(mult).floor().max(1);
     const slimeDef = this.meta.getActiveSlimeDef();
+    const weaponDef = WEAPON_CATALOG.find((w) => w.id === this.collection.equippedWeaponId);
+    const isDoubleShot = Math.random() < this.stats.advanced.doubleShotChance + this.bonuses.doubleShotAdd;
+    const shots = isDoubleShot ? 2 : 1;
 
-    this.projectiles.push({
-      id: this.nextEntityId++,
-      source: 'hero',
-      x: HERO_X + 34,
-      y: GROUND_Y - 26,
-      targetId: target.id,
-      speed: 650,
-      color: this.rageTimer > 0 ? 0xf43f5e : isCrit ? 0xfacc15 : slimeDef.auraColor,
-      damage,
+    for (let s = 0; s < shots; s++) {
+      this.projectiles.push({
+        id: this.nextEntityId++,
+        source: 'hero',
+        x: HERO_X + 34 - s * 14,
+        y: GROUND_Y - 26 - s * 8,
+        targetId: target.id,
+        speed: 650 + s * 30,
+        color: this.rageTimer > 0 ? 0xf43f5e : isCrit ? 0xfacc15 : slimeDef.auraColor,
+        damage,
+        isCrit,
+      });
+    }
+
+    this.events.emit('heroAttacked', {
       isCrit,
+      projectileTemplate: weaponDef?.projectileTemplate,
+      isDoubleShot,
     });
 
-    this.events.emit('heroAttacked', { isCrit });
+    // 装备传奇词条【偷天换日】：暴击 5% 掉 1 钻（每波上限 3 颗）
+    if (isCrit && this.bonuses.affixSummary.hasStealGem && this.waveGemsStolen < 3 && Math.random() < 0.05) {
+      this.waveGemsStolen += 1;
+      this.gems += 1;
+    }
+
+    // 进阶「连击余震」：每累计 5 次普攻在目标处引爆范围果冻溅射
+    const blast = this.stats.advanced.comboBlastMult;
+    if (blast > 0 && (this.heroAttackCount + 1) % 5 === 0) {
+      const splash = this.stats.atk.mul(blast).floor().max(1);
+      for (const m of this.monsters.filter((x) => x.alive && Math.abs(x.x - target.x) <= 90)) {
+        this.applyDamageToMonster(m, splash, false, 'hero');
+      }
+    }
 
     // 遗物流派机制①：硬币流（装备硬币槽遗物，每 4 次普攻抛射 3 枚高伤追踪金币炮弹）
     this.heroAttackCount += 1;
@@ -1308,7 +1504,14 @@ export class BattleEngine {
   }
 
   private fireCompanionProjectile(comp: CompanionRuntime, target: MonsterEntity): void {
-    const isCrit = Math.random() < this.getEffectiveCritRate() * 0.8;
+    // 同伴协同：按继承比例（最高 50%）把暴击率从 80% 提升至 100% 主角暴击率；抢镜王额外 +25%
+    const inherit = this.stats.advanced.companionCritInherit;
+    const heroRate = this.getEffectiveCritRate();
+    const critChance = Math.min(
+      1,
+      heroRate * (0.8 + 0.4 * inherit) + (comp.personality === 'spotlight' ? 0.25 : 0)
+    );
+    const isCrit = Math.random() < critChance;
     const variance = 0.94 + Math.random() * 0.12;
     const mult = comp.damageMultiplier * (isCrit ? this.stats.critDmg : 1) * variance;
     const damage = this.stats.atk.mul(mult).floor().max(1);
@@ -1377,14 +1580,22 @@ export class BattleEngine {
     if (!target.alive) return;
     const end = this.endgame.getMultipliers();
     let finalDmg = damage;
-    if (source === 'meteor' || source === 'lightning' || source === 'frost' || source === 'barrage' || source === 'poison' || source === 'slime_ult') {
-      finalDmg = finalDmg.mul(end.skillDmgMult);
+    const isSkillSource =
+      source === 'barrage' || source === 'slime_ult' || SKILL_CATALOG.some((s) => s.id === source);
+    if (isSkillSource) {
+      finalDmg = finalDmg.mul(end.skillDmgMult + this.bonuses.skillDmgAdd);
     } else if (source !== 'hero') {
-      finalDmg = finalDmg.mul(end.compDmgMult);
+      finalDmg = finalDmg.mul(end.compDmgMult + this.bonuses.compDmgAdd);
     }
+    // 乘区 5：Boss 增伤全部并入同一加法池
     if (target.isBoss) {
       const shopBadges = this.shop.getPermBadgeBonuses();
-      finalDmg = finalDmg.mul(end.bossDmgMult + shopBadges.bossDmg);
+      finalDmg = finalDmg.mul(
+        end.bossDmgMult + shopBadges.bossDmg + this.bonuses.bossDmgAdd + this.stats.advanced.bossDmgBonus
+      );
+    }
+    if (target.armorBreakTimer && target.armorBreakTimer > 0 && target.armorBreakBonus) {
+      finalDmg = finalDmg.mul(1 + target.armorBreakBonus);
     }
     finalDmg = finalDmg.floor().max(1);
 
@@ -1407,10 +1618,24 @@ export class BattleEngine {
 
     if (target.hp.lte(0)) {
       target.alive = false;
+      if (this.bonuses.affixSummary.hasCorpseExplode) {
+        const boom = this.stats.atk.mul(1.2).floor().max(1);
+        for (const m of this.monsters) {
+          if (m.alive && Math.abs(m.x - target.x) <= 80) {
+            m.hp = m.hp.sub(boom).max(BigNumber.ZERO);
+            m.hitFlashTimer = 0.095;
+            if (m.hp.lte(0)) {
+              m.alive = false;
+              if (!this.activeDungeon) this.gold = this.gold.add(m.goldDrop);
+            }
+          }
+        }
+      }
       if (!this.activeDungeon) {
         const bless = this.meta.getBlessingMultipliers(this.shop.privileges.permanentBlessings);
         const feverMult = this.feverTimer > 0 ? 2 : 1;
-        const goldGain = target.goldDrop.mul(bless.goldMult * end.goldMult * feverMult).floor().max(1);
+        const goldPool = end.goldMult + this.bonuses.goldAdd + this.stats.advanced.treasureGoldBonus;
+        const goldGain = target.goldDrop.mul(bless.goldMult * goldPool * feverMult).floor().max(1);
         this.gold = this.gold.add(goldGain);
         if (target.gemDrop > 0) {
           this.gems += target.gemDrop;
@@ -1432,8 +1657,23 @@ export class BattleEngine {
   }
 
   private damageHero(amount: BigNumber): void {
-    this.heroHp = this.heroHp.sub(amount).max(BigNumber.ZERO);
-    this.events.emit('heroDamaged', { amount });
+    if (this.invincibleTimer > 0) return;
+    const end = this.endgame.getMultipliers();
+    const dodge = Math.min(0.3, this.bonuses.affixSummary.dodgeAdd);
+    if (dodge > 0 && Math.random() < dodge) return;
+    const reduce = Math.min(0.6, end.dmgReduceAdd + this.bonuses.dmgReduceAdd);
+    const actual = amount.mul(1 - reduce).floor().max(1);
+
+    const next = this.heroHp.sub(actual);
+    if (next.lte(0) && this.bonuses.affixSummary.hasUnyieldingWall && !this.unyieldingUsedThisWave) {
+      // 【不屈壁垒】致命伤保留 1 点血并获 2 秒无敌（每波 1 次）
+      this.unyieldingUsedThisWave = true;
+      this.heroHp = BigNumber.from(1);
+      this.invincibleTimer = 2.0;
+    } else {
+      this.heroHp = next.max(BigNumber.ZERO);
+    }
+    this.events.emit('heroDamaged', { amount: actual });
   }
 
   private onWaveCleared(): void {
@@ -1495,6 +1735,8 @@ export class BattleEngine {
 
   private spawnNextWave(): void {
     this.phase = 'FIGHTING';
+    this.waveGemsStolen = 0;
+    this.unyieldingUsedThisWave = false;
     this.heroAttackTimer = 0.08;
     const metaStage = getStageMeta(this.stageIndex);
     const stats = getMonsterStats(this.stageIndex, false);
@@ -1515,8 +1757,9 @@ export class BattleEngine {
       // 14% 概率刷出闪光精英怪或黄金财宝怪，制造每波惊喜
       const roll = Math.random();
       let variant: MonsterVariant = 'normal';
-      if (roll < 0.06) variant = 'golden';
-      else if (roll < 0.15) variant = 'elite';
+      const specialBonus = this.stats.advanced.specialMonsterRateBonus;
+      if (roll < 0.06 + specialBonus * 0.4) variant = 'golden';
+      else if (roll < 0.15 + specialBonus) variant = 'elite';
 
       // 25% 概率混入其他物种游荡怪，打破单一感
       const species =
@@ -1606,7 +1849,8 @@ export class BattleEngine {
 
   private startBossFight(): void {
     this.phase = 'BOSS_FIGHT';
-    this.bossTimer = BOSS_TIME_LIMIT_SEC;
+    this.bossTimer = BOSS_TIME_LIMIT_SEC + this.stats.advanced.bossTimeBonusSec;
+    this.unyieldingUsedThisWave = false;
     this.heroAttackTimer = 0.12;
     const metaStage = getStageMeta(this.stageIndex);
     const stats = getMonsterStats(this.stageIndex, true);

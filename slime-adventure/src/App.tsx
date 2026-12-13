@@ -31,6 +31,7 @@ import {
   BuyMode,
   STAT_DEFINITIONS,
   StatKey,
+  StatTier,
   calculatePurchasePlan,
   formatStatValue,
 } from './core/GrowthSystem';
@@ -146,6 +147,7 @@ export function App() {
 
   const [snapshot, setSnapshot] = useState<BattleSnapshot>(() => engineRef.current!.getSnapshot());
   const [buyMode, setBuyMode] = useState<BuyMode>(1);
+  const [statTier, setStatTier] = useState<StatTier>('basic');
   const [activeTab, setActiveTab] = useState<BottomTab>('stats');
   const [muted, setMuted] = useState(false);
   const [bgmOn, setBgmOn] = useState(true);
@@ -734,9 +736,26 @@ export function App() {
                 </div>
               </div>
 
+              <div className="buy-mode-group" style={{ marginBottom: 6 }}>
+                {(['basic', 'advanced'] as StatTier[]).map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    className={`buy-mode-btn ${statTier === tier ? 'active' : ''}`}
+                    onClick={() => setStatTier(tier)}
+                  >
+                    {tier === 'basic' ? '基础' : '进阶'}
+                  </button>
+                ))}
+              </div>
+              {statTier === 'advanced' && !isFeatureUnlocked('advancedGrowth', snapshot.maxStageReached) && (
+                <div className="panel-hint">{getFeatureRule('advancedGrowth').hint}</div>
+              )}
               <div className="stats-grid-2x3">
-                {STAT_DEFINITIONS.map((def) => {
+                {STAT_DEFINITIONS.filter((d) => d.tier === statTier).map((def) => {
                   const lv = snapshot.statLevels[def.key];
+                  const locked =
+                    def.tier === 'advanced' && !isFeatureUnlocked('advancedGrowth', snapshot.maxStageReached);
                   const plan = calculatePurchasePlan(def.key, lv, snapshot.gold, buyMode);
 
                   return (
@@ -762,7 +781,7 @@ export function App() {
                       <button
                         type="button"
                         className={`tile-upgrade-btn ${plan.canAfford && !plan.isMaxed ? 'shimmer-cta' : ''}`}
-                        disabled={!plan.canAfford || plan.isMaxed}
+                        disabled={locked || !plan.canAfford || plan.isMaxed}
                         onPointerDown={() => handlePressStart(def.key)}
                         onPointerUp={stopHoldUpgrade}
                         onPointerLeave={stopHoldUpgrade}

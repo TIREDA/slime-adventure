@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { CollectionSystem } from '../CollectionSystem';
 import { WEAPON_CATALOG } from '../../data/catalog';
 
@@ -23,7 +23,7 @@ describe('CollectionSystem', () => {
   it('5 合 1 一键强化能升级并向上合成更高品质装备', () => {
     const col = new CollectionSystem();
     const firstWeapon = WEAPON_CATALOG[0];
-    const secondWeapon = WEAPON_CATALOG[1];
+    const secondWeapon = WEAPON_CATALOG.find((w) => w.id === firstWeapon.nextTierId)!;
 
     // 给予第一把武器，设到 Lv.5（下一级需 6 个），再给 5 个碎片触发 5 合 1
     col.grantItem(firstWeapon.id, 1);

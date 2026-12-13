@@ -85,10 +85,33 @@ export function TraitsPanel({ engine, onMutate }: EndgamePanelProps) {
   const rerollCost = eg.getTraitRerollCost();
   const syn = eg.getTraitSynergyCounts();
 
+  const preset2Open = eg.isTraitPreset2Unlocked(engine.maxStageReached);
+
   return (
     <div className="panel-scroll">
       <div className="synergy-row">
-        {(['red', 'blue', 'green', 'gold'] as TraitColor[]).map((c) => {
+        {[0, 1].map((i) => (
+          <button
+            key={i}
+            type="button"
+            className={`mini-action-btn ${eg.activeTraitPreset === i ? 'primary' : ''}`}
+            onClick={() => {
+              if (i === 1 && !preset2Open) {
+                onMutate(engine.unlockTraitPreset2WithGems().msg);
+                return;
+              }
+              onMutate(engine.switchTraitPreset(i as 0 | 1).msg);
+            }}
+          >
+            方案 {i + 1}{i === 1 && !preset2Open ? ' 🔒' : ''}
+          </button>
+        ))}
+        <span className="trait-color-label">
+          保底 A+ {eg.traitPityA}/40 · S+ {eg.traitPityS}/150
+        </span>
+      </div>
+      <div className="synergy-row">
+        {(['red', 'blue', 'green', 'gold', 'purple'] as TraitColor[]).map((c) => {
           const meta = TRAIT_COLOR_META[c];
           const count = syn[c];
           const active = count >= 2;
@@ -145,7 +168,11 @@ export function TraitsPanel({ engine, onMutate }: EndgamePanelProps) {
         className="reroll-big-btn"
         disabled={eg.traitPoints < rerollCost}
         onClick={() => {
-          const res = engine.rerollTraits();
+          let res = engine.rerollTraits();
+          if (res.needConfirm) {
+            if (!window.confirm(res.msg)) return;
+            res = engine.rerollTraits(true);
+          }
           onMutate(res.msg);
         }}
       >

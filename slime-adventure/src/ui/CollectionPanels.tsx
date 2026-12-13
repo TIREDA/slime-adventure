@@ -10,8 +10,10 @@ import {
   getPoolWishlistCandidates,
   getScaledBonus,
 } from '../core/CollectionSystem';
+import { getAffixSlotCount, scoreEquipAffixes } from '../core/AffixSystem';
 import { SUMMON_PITY_LEGEND, SUMMON_PITY_MYTHIC, SUMMON_WISHLIST_UNLOCK_LEVEL } from '../core/SummonSystem';
 import {
+  ALL_EQUIPS,
   ARMOR_CATALOG,
   COMPANION_CATALOG,
   GACHA_COST_11,
@@ -53,9 +55,91 @@ interface PanelProps {
   onMutate: (toast?: string) => void;
 }
 
+interface AffixDetailProps {
+  engine: BattleEngine;
+  category: 'weapon' | 'armor';
+  selectedId: string | null;
+  onMutate: (toast?: string) => void;
+}
+
+/** 极简验证壳：副词条展示 / 待定词条择优 / 重铸 / 同部位无损萃取 */
+function AffixDetail({ engine, category, selectedId, onMutate }: AffixDetailProps) {
+  const col = engine.collection;
+  const [locked, setLocked] = useState<number[]>([]);
+  const equippedId = category === 'weapon' ? col.equippedWeaponId : col.equippedArmorId;
+  const id = selectedId && ALL_EQUIPS.find((e) => e.id === selectedId)?.category === category ? selectedId : equippedId;
+  const def = id ? ALL_EQUIPS.find((e) => e.id === id) : null;
+  if (!def || !id) return null;
+  const st = col.getItemState(id);
+  const slots = getAffixSlotCount(def.rarity);
+
+  const toggleLock = (i: number) =>
+    setLocked((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]));
+
+  return (
+    <div className="affix-detail" style={{ gridColumn: '1 / -1', padding: 8, border: '1px dashed #a8956f', borderRadius: 8 }}>
+      <div className="item-name">
+        {def.name} · 副词条 {st.isAncient ? '✨太古' : ''}
+        <span style={{ float: 'right' }}>重铸石 💎{col.reforgeStones}</span>
+      </div>
+      {slots === 0 ? (
+        <div className="item-meta">蓝阶及以上才有副词条槽位</div>
+      ) : (
+        <>
+          {(st.affixes ?? []).map((a, i) => (
+            <div key={i} className="item-stat-line" style={{ opacity: locked.includes(i) ? 0.7 : 1 }}>
+              <label>
+                <input type="checkbox" checked={locked.includes(i)} onChange={() => toggleLock(i)} /> 锁定
+              </label>{' '}
+              {a.label}
+            </div>
+          ))}
+          {st.pendingAffixes && (
+            <div className="item-stat-line" style={{ color: '#b45309' }}>
+              新词条（评分 {scoreEquipAffixes(st.pendingAffixes, st.pendingAncient)} vs 现 {scoreEquipAffixes(st.affixes, st.isAncient)}）：
+              {st.pendingAffixes.map((a) => a.label).join(' / ')}
+              <div>
+                <button type="button" className="mini-action-btn primary" onClick={() => { engine.resolveEquipPendingAffixes(id, true); onMutate('已替换为新词条'); }}>
+                  替换
+                </button>
+                <button type="button" className="mini-action-btn secondary" onClick={() => { engine.resolveEquipPendingAffixes(id, false); onMutate('已保留旧词条'); }}>
+                  保留
+                </button>
+              </div>
+            </div>
+          )}
+          <button
+            type="button"
+            className="mini-action-btn primary"
+            onClick={() => {
+              const res = engine.reforgeEquipAffixes(id, locked);
+              onMutate(res.msg);
+            }}
+          >
+            重铸（💎{col.getReforgeCost(locked.length)}）
+          </button>
+          {equippedId && equippedId !== id && (
+            <button
+              type="button"
+              className="mini-action-btn secondary"
+              onClick={() => {
+                const res = engine.extractEquipAffixes(id, equippedId);
+                onMutate(res.msg);
+              }}
+            >
+              萃取至已装备（💎3）
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function EquipAndSkillPanel({ engine, onMutate }: PanelProps) {
   const [subTab, setSubTab] = useState<'weapon' | 'armor' | 'skill' | 'companion'>('weapon');
   const col = engine.collection;
+  const [selectedEquipId, setSelectedEquipId] = useState<string | null>(null);
 
   const handleEnhance = () => {
     const pool: PoolType = subTab === 'skill' ? 'skill' : subTab === 'companion' ? 'companion' : 'equip';
@@ -160,7 +244,9 @@ export function EquipAndSkillPanel({ engine, onMutate }: PanelProps) {
                     background: st.unlocked ? rarity.bg : '#e8decb',
                   }}
                   onClick={() => {
-                    if (st.unlocked && engine.equipGear(item.id)) {
+                    if (!st.unlocked) return;
+                    setSelectedEquipId(item.id);
+                    if (engine.equipGear(item.id)) {
                       onMutate(`已装备【${item.name}】`);
                     }
                   }}
@@ -195,6 +281,12 @@ export function EquipAndSkillPanel({ engine, onMutate }: PanelProps) {
                 </button>
               );
             })}
+            <AffixDetail
+              engine={engine}
+              category={subTab === 'weapon' ? 'weapon' : 'armor'}
+              selectedId={selectedEquipId}
+              onMutate={onMutate}
+            />
           </div>
         ) : subTab === 'skill' ? (
           <div className="item-grid">

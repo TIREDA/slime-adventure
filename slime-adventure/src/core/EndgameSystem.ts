@@ -40,34 +40,89 @@ export const RELIC_CATALOG: RelicDef[] = [
   { id: 'rel_chal_gold', slot: 'chalice', slotName: '圣杯', name: '创世圣杯', icon: '👑', desc: '终极金币产出倍增', unlockForks: 110, baseOwnedAtk: 1.0, effectType: 'gold', baseEffectVal: 1.2 },
 ];
 
-export type TraitGrade = 'F' | 'E' | 'D' | 'C' | 'B' | 'A' | 'S' | 'SS';
-export type TraitColor = 'red' | 'blue' | 'green' | 'gold';
-export type TraitStatType = 'atk' | 'critDmg' | 'hp' | 'compDmg' | 'skillDmg';
+export type TraitGrade = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS';
+export type TraitColor = 'red' | 'blue' | 'green' | 'gold' | 'purple';
+export type TraitStatType = 'atk' | 'critDmg' | 'hp' | 'compDmg' | 'skillDmg' | 'bossDmg';
 
 export interface TraitSlot {
   grade: TraitGrade;
   color: TraitColor;
   stat: TraitStatType;
-  value: number; // 例如 0.45 = +45%
+  value: number; // 例如 0.75 = +75%
   locked: boolean;
 }
 
-export const TRAIT_GRADE_META: Record<TraitGrade, { color: string; weight: number; mult: number }> = {
-  F: { color: '#94a3b8', weight: 32, mult: 0.05 },
-  E: { color: '#cbd5e1', weight: 25, mult: 0.09 },
-  D: { color: '#4ade80', weight: 18, mult: 0.15 },
-  C: { color: '#38bdf8', weight: 12, mult: 0.24 },
-  B: { color: '#818cf8', weight: 7, mult: 0.38 },
-  A: { color: '#c084fc', weight: 3.6, mult: 0.58 },
-  S: { color: '#f97316', weight: 1.8, mult: 0.85 },
-  SS: { color: '#facc15', weight: 0.6, mult: 1.2 },
+export const TRAIT_GRADE_ORDER: TraitGrade[] = ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'];
+export const TRAIT_PITY_A_THRESHOLD = 40;
+export const TRAIT_PITY_S_THRESHOLD = 150;
+export const TRAIT_PRESET2_UNLOCK_STAGE = 31; // 通关 3-10（到达 4-1）
+export const TRAIT_PRESET2_UNLOCK_GEMS = 500;
+
+export interface TraitGradeMeta {
+  color: string;
+  weight: number;
+  order: number;
+  values: {
+    atk: number;
+    critDmg: number;
+    hp: number;
+    compDmg: number;
+    skillDmg: number;
+    bossDmg: number;
+  };
+}
+
+export const TRAIT_GRADE_META: Record<TraitGrade, TraitGradeMeta> = {
+  D: {
+    color: '#94a3b8',
+    weight: 30,
+    order: 0,
+    values: { atk: 0.06, skillDmg: 0.06, compDmg: 0.06, critDmg: 0.08, hp: 0.08, bossDmg: 0.08 },
+  },
+  C: {
+    color: '#22c55e',
+    weight: 25,
+    order: 1,
+    values: { atk: 0.12, skillDmg: 0.12, compDmg: 0.12, critDmg: 0.16, hp: 0.16, bossDmg: 0.15 },
+  },
+  B: {
+    color: '#0ea5e9',
+    weight: 19,
+    order: 2,
+    values: { atk: 0.22, skillDmg: 0.22, compDmg: 0.22, critDmg: 0.28, hp: 0.28, bossDmg: 0.25 },
+  },
+  A: {
+    color: '#a855f7',
+    weight: 13,
+    order: 3,
+    values: { atk: 0.38, skillDmg: 0.38, compDmg: 0.38, critDmg: 0.48, hp: 0.48, bossDmg: 0.4 },
+  },
+  S: {
+    color: '#f59e0b',
+    weight: 8,
+    order: 4,
+    values: { atk: 0.75, skillDmg: 0.75, compDmg: 0.75, critDmg: 0.9, hp: 0.9, bossDmg: 0.7 },
+  },
+  SS: {
+    color: '#f43f5e',
+    weight: 3.8,
+    order: 5,
+    values: { atk: 1.3, skillDmg: 1.3, compDmg: 1.3, critDmg: 1.6, hp: 1.6, bossDmg: 1.2 },
+  },
+  SSS: {
+    color: '#eab308',
+    weight: 1.2,
+    order: 6,
+    values: { atk: 2.2, skillDmg: 2.2, compDmg: 2.2, critDmg: 2.6, hp: 2.6, bossDmg: 2.0 },
+  },
 };
 
 export const TRAIT_COLOR_META: Record<TraitColor, { name: string; hex: string; synergyDesc: string }> = {
   red: { name: '赤红', hex: '#ef4444', synergyDesc: '2/4件：攻击 +25% / +65%' },
   blue: { name: '幽蓝', hex: '#38bdf8', synergyDesc: '2/4件：暴伤 +35% / +90%' },
-  green: { name: '翠绿', hex: '#22c55e', synergyDesc: '2/4件：血量 +35% / +90%' },
+  green: { name: '翠绿', hex: '#22c55e', synergyDesc: '2/4件：血量 +35% / +90% & 减伤 12%' },
   gold: { name: '耀金', hex: '#eab308', synergyDesc: '2/4件：同伴伤 +35% / +90%' },
+  purple: { name: '秘紫', hex: '#a855f7', synergyDesc: '2/4件：技能 & 大招伤 +35% / +90%' },
 };
 
 export const TRAIT_STAT_LABELS: Record<TraitStatType, string> = {
@@ -76,7 +131,35 @@ export const TRAIT_STAT_LABELS: Record<TraitStatType, string> = {
   hp: '生命值',
   compDmg: '同伴伤害',
   skillDmg: '技能伤害',
+  bossDmg: 'Boss 增伤',
 };
+
+export function isHighTraitGrade(grade: TraitGrade): boolean {
+  return grade === 'S' || grade === 'SS' || grade === 'SSS';
+}
+
+export function migrateTraitSlot(raw: { grade?: string; color?: string; stat?: string; locked?: boolean }): TraitSlot {
+  let grade: TraitGrade = 'D';
+  if (raw.grade === 'F' || raw.grade === 'D') grade = 'D';
+  else if (raw.grade === 'E' || raw.grade === 'C') grade = 'C';
+  else if (raw.grade === 'B' || raw.grade === 'A' || raw.grade === 'S' || raw.grade === 'SS' || raw.grade === 'SSS') {
+    grade = raw.grade;
+  }
+
+  const validColors: TraitColor[] = ['red', 'blue', 'green', 'gold', 'purple'];
+  const color: TraitColor = validColors.includes(raw.color as TraitColor) ? (raw.color as TraitColor) : 'red';
+
+  const validStats: TraitStatType[] = ['atk', 'critDmg', 'hp', 'compDmg', 'skillDmg', 'bossDmg'];
+  const stat: TraitStatType = validStats.includes(raw.stat as TraitStatType) ? (raw.stat as TraitStatType) : 'atk';
+
+  return {
+    grade,
+    color,
+    stat,
+    value: TRAIT_GRADE_META[grade].values[stat],
+    locked: Boolean(raw.locked),
+  };
+}
 
 export type MineCellKind = 'dirt' | 'rock' | 'ore' | 'crystal' | 'fork' | 'trait' | 'gem' | 'chest';
 
@@ -134,12 +217,18 @@ export interface EndgameMultipliers {
   skillDmgMult: number;
   compDmgMult: number;
   bossDmgMult: number;
+  dmgReduceAdd: number;
 }
 
 export interface EndgameSaveData {
   relicLevels: Record<string, number>;
   equippedRelics: Partial<Record<RelicSlotId, string>>;
   traits: TraitSlot[];
+  traitPresets?: [TraitSlot[], TraitSlot[]];
+  activeTraitPreset?: 0 | 1;
+  traitPreset2Unlocked?: boolean;
+  traitPityA?: number;
+  traitPityS?: number;
   traitPoints: number;
   mineDepth: number;
   mineCells: MineCell[];
@@ -158,8 +247,21 @@ export const MINE_ROWS = 5;
 export class EndgameSystem {
   public relicLevels: Record<string, number> = {};
   public equippedRelics: Partial<Record<RelicSlotId, string>> = {};
-  public traits: TraitSlot[] = [];
+  public traitPresets: [TraitSlot[], TraitSlot[]];
+  public activeTraitPreset: 0 | 1 = 0;
+  public traitPreset2Unlocked = false;
+  public traitPityA = 0;
+  public traitPityS = 0;
   public traitPoints = 50;
+
+  public get traits(): TraitSlot[] {
+    return this.traitPresets[this.activeTraitPreset];
+  }
+
+  public set traits(next: TraitSlot[]) {
+    this.traitPresets[this.activeTraitPreset] = next;
+    this.cachedMultipliers = null;
+  }
 
   public mineDepth = 1;
   public mineCells: MineCell[] = [];
@@ -181,7 +283,17 @@ export class EndgameSystem {
     if (saved) {
       this.relicLevels = { ...(saved.relicLevels || {}) };
       this.equippedRelics = { ...(saved.equippedRelics || {}) };
-      this.traits = Array.isArray(saved.traits) && saved.traits.length === 5 ? saved.traits : this.createDefaultTraits();
+      const normalizePreset = (arr?: TraitSlot[]) =>
+        Array.isArray(arr) && arr.length === 5 ? arr.map((t) => migrateTraitSlot(t)) : this.createDefaultTraits();
+      if (Array.isArray(saved.traitPresets) && saved.traitPresets.length === 2) {
+        this.traitPresets = [normalizePreset(saved.traitPresets[0]), normalizePreset(saved.traitPresets[1])];
+      } else {
+        this.traitPresets = [normalizePreset(saved.traits), this.createDefaultTraits()];
+      }
+      this.activeTraitPreset = saved.activeTraitPreset === 1 ? 1 : 0;
+      this.traitPreset2Unlocked = Boolean(saved.traitPreset2Unlocked);
+      this.traitPityA = Math.max(0, Math.floor(saved.traitPityA ?? 0));
+      this.traitPityS = Math.max(0, Math.floor(saved.traitPityS ?? 0));
       this.traitPoints = Math.max(0, Math.floor(saved.traitPoints ?? 500));
       this.mineDepth = Math.max(1, saved.mineDepth || 1);
       this.mineCells = Array.isArray(saved.mineCells) && saved.mineCells.length > 0 ? saved.mineCells : this.generateMineLayer(this.mineDepth);
@@ -193,7 +305,7 @@ export class EndgameSystem {
       this.villageLevels = { b_workshop: 1, b_altar: 1, b_vault: 1, ...(saved.villageLevels || {}) };
       this.villageLastCollectAt = saved.villageLastCollectAt || Date.now();
     } else {
-      this.traits = this.createDefaultTraits();
+      this.traitPresets = [this.createDefaultTraits(), this.createDefaultTraits()];
       this.mineCells = this.generateMineLayer(1);
     }
   }
@@ -203,6 +315,14 @@ export class EndgameSystem {
       relicLevels: { ...this.relicLevels },
       equippedRelics: { ...this.equippedRelics },
       traits: this.traits.map((t) => ({ ...t })),
+      traitPresets: [
+        this.traitPresets[0].map((t) => ({ ...t })),
+        this.traitPresets[1].map((t) => ({ ...t })),
+      ],
+      activeTraitPreset: this.activeTraitPreset,
+      traitPreset2Unlocked: this.traitPreset2Unlocked,
+      traitPityA: this.traitPityA,
+      traitPityS: this.traitPityS,
       traitPoints: this.traitPoints,
       mineDepth: this.mineDepth,
       mineCells: this.mineCells.map((c) => ({ ...c })),
@@ -250,10 +370,14 @@ export class EndgameSystem {
     return true;
   }
 
-  // ===== 特性洗练 =====
+  // ===== 特性洗练（7 阶 D~SSS + 5 色羁绊 + 防误刷 + 40/150 保底 + 双预设） =====
   public getTraitRerollCost(): number {
     const lockedCount = this.traits.filter((t) => t.locked).length;
     return 5 + lockedCount * 5;
+  }
+
+  public hasUnlockedHighGradeTrait(): boolean {
+    return this.traits.some((t) => !t.locked && isHighTraitGrade(t.grade));
   }
 
   public toggleTraitLock(idx: number): void {
@@ -263,21 +387,85 @@ export class EndgameSystem {
     this.traits[idx].locked = !this.traits[idx].locked;
   }
 
-  public rerollTraits(): { ok: boolean; msg: string } {
+  public rerollTraits(forceConfirm = false): { ok: boolean; msg: string; needConfirm?: boolean } {
     const cost = this.getTraitRerollCost();
     if (this.traitPoints < cost) return { ok: false, msg: `特性点数不足（需要 ${cost} 点）` };
-    this.traitPoints -= cost;
-    for (let i = 0; i < this.traits.length; i++) {
-      if (!this.traits[i].locked) {
-        this.traits[i] = this.rollOneTrait();
-      }
+
+    if (!forceConfirm && this.hasUnlockedHighGradeTrait()) {
+      return {
+        ok: false,
+        needConfirm: true,
+        msg: '未锁定槽位包含 S / SS / SSS 极品特性，确认要覆盖洗练吗？',
+      };
     }
+
+    const unlockedIndices: number[] = [];
+    for (let i = 0; i < this.traits.length; i++) {
+      if (!this.traits[i].locked) unlockedIndices.push(i);
+    }
+    if (unlockedIndices.length === 0) {
+      return { ok: false, msg: '至少保留 1 条未锁定特性才可洗练' };
+    }
+
+    this.traitPoints -= cost;
+    this.traitPityA += 1;
+    this.traitPityS += 1;
+
+    let minGuaranteedOrder = 0;
+    if (this.traitPityS >= TRAIT_PITY_S_THRESHOLD) {
+      minGuaranteedOrder = TRAIT_GRADE_META.S.order;
+    } else if (this.traitPityA >= TRAIT_PITY_A_THRESHOLD) {
+      minGuaranteedOrder = TRAIT_GRADE_META.A.order;
+    }
+
+    let hitAPlus = false;
+    let hitSPlus = false;
+    for (let k = 0; k < unlockedIndices.length; k++) {
+      const idx = unlockedIndices[k];
+      const minOrder = k === 0 ? minGuaranteedOrder : 0;
+      const rolled = this.rollOneTrait(minOrder);
+      this.traits[idx] = rolled;
+      const ord = TRAIT_GRADE_META[rolled.grade].order;
+      if (ord >= TRAIT_GRADE_META.A.order) hitAPlus = true;
+      if (ord >= TRAIT_GRADE_META.S.order) hitSPlus = true;
+    }
+
+    if (hitSPlus) {
+      this.traitPityS = 0;
+      this.traitPityA = 0;
+    } else if (hitAPlus) {
+      this.traitPityA = 0;
+    }
+
     this.cachedMultipliers = null;
-    return { ok: true, msg: '洗练完成！' };
+    return { ok: true, msg: minGuaranteedOrder >= TRAIT_GRADE_META.S.order ? '触发 S+ 保底洗练完成！' : minGuaranteedOrder >= TRAIT_GRADE_META.A.order ? '触发 A+ 保底洗练完成！' : '洗练完成！' };
+  }
+
+  public isTraitPreset2Unlocked(maxStageReached: number): boolean {
+    return this.traitPreset2Unlocked || maxStageReached >= TRAIT_PRESET2_UNLOCK_STAGE;
+  }
+
+  public unlockTraitPreset2(): void {
+    this.traitPreset2Unlocked = true;
+  }
+
+  public switchTraitPreset(index: 0 | 1, maxStageReached: number): { ok: boolean; msg: string } {
+    if (index === 1) {
+      if (!this.isTraitPreset2Unlocked(maxStageReached)) {
+        return {
+          ok: false,
+          msg: `通关 3-10（到达 4-1）或消耗 ${TRAIT_PRESET2_UNLOCK_GEMS} 钻解锁方案 2`,
+        };
+      }
+      this.traitPreset2Unlocked = true;
+    }
+    this.activeTraitPreset = index;
+    this.cachedMultipliers = null;
+    return { ok: true, msg: `已切换至特性方案 ${index + 1}` };
   }
 
   public getTraitSynergyCounts(): Record<TraitColor, number> {
-    const counts: Record<TraitColor, number> = { red: 0, blue: 0, green: 0, gold: 0 };
+    const counts: Record<TraitColor, number> = { red: 0, blue: 0, green: 0, gold: 0, purple: 0 };
     for (const t of this.traits) counts[t.color] += 1;
     return counts;
   }
@@ -466,6 +654,7 @@ export class EndgameSystem {
     let skillDmgAdd = 0;
     let compDmgAdd = 0;
     let bossDmgAdd = 0;
+    let dmgReduceAdd = 0;
 
     // 1. 遗物（持有 + 装备）
     for (const def of RELIC_CATALOG) {
@@ -487,23 +676,30 @@ export class EndgameSystem {
       }
     }
 
-    // 2. 特性词条 + 4 色羁绊
+    // 2. 特性词条 + 5 色羁绊
     for (const t of this.traits) {
       if (t.stat === 'atk') atkAdd += t.value;
       else if (t.stat === 'hp') hpAdd += t.value;
       else if (t.stat === 'critDmg') critDmgAdd += t.value;
       else if (t.stat === 'compDmg') compDmgAdd += t.value;
       else if (t.stat === 'skillDmg') skillDmgAdd += t.value;
+      else if (t.stat === 'bossDmg') bossDmgAdd += t.value;
     }
     const syn = this.getTraitSynergyCounts();
     if (syn.red >= 4) atkAdd += 0.65;
     else if (syn.red >= 2) atkAdd += 0.25;
     if (syn.blue >= 4) critDmgAdd += 0.9;
     else if (syn.blue >= 2) critDmgAdd += 0.35;
-    if (syn.green >= 4) hpAdd += 0.9;
-    else if (syn.green >= 2) hpAdd += 0.35;
+    if (syn.green >= 4) {
+      hpAdd += 0.9;
+      dmgReduceAdd += 0.12;
+    } else if (syn.green >= 2) {
+      hpAdd += 0.35;
+    }
     if (syn.gold >= 4) compDmgAdd += 0.9;
     else if (syn.gold >= 2) compDmgAdd += 0.35;
+    if (syn.purple >= 4) skillDmgAdd += 0.9;
+    else if (syn.purple >= 2) skillDmgAdd += 0.35;
 
     // 3. 科研树
     for (const r of RESEARCH_CATALOG) {
@@ -530,19 +726,22 @@ export class EndgameSystem {
       skillDmgMult: 1 + skillDmgAdd,
       compDmgMult: 1 + compDmgAdd,
       bossDmgMult: 1 + bossDmgAdd,
+      dmgReduceAdd,
     };
     return this.cachedMultipliers;
   }
 
   private createDefaultTraits(): TraitSlot[] {
-    return Array.from({ length: 5 }, () => this.rollOneTrait());
+    return Array.from({ length: 5 }, () => this.rollOneTrait(0));
   }
 
-  private rollOneTrait(): TraitSlot {
-    const grades = Object.entries(TRAIT_GRADE_META) as Array<[TraitGrade, { weight: number; mult: number }]>;
+  private rollOneTrait(minOrder = 0): TraitSlot {
+    const grades = (Object.entries(TRAIT_GRADE_META) as Array<[TraitGrade, TraitGradeMeta]>).filter(
+      ([, meta]) => meta.order >= minOrder
+    );
     const total = grades.reduce((s, [, m]) => s + m.weight, 0);
     let r = Math.random() * total;
-    let grade: TraitGrade = 'F';
+    let grade: TraitGrade = grades[0][0];
     for (const [g, meta] of grades) {
       r -= meta.weight;
       if (r <= 0) {
@@ -550,13 +749,14 @@ export class EndgameSystem {
         break;
       }
     }
-    const colors: TraitColor[] = ['red', 'blue', 'green', 'gold'];
-    const stats: TraitStatType[] = ['atk', 'critDmg', 'hp', 'compDmg', 'skillDmg'];
+    const colors: TraitColor[] = ['red', 'blue', 'green', 'gold', 'purple'];
+    const stats: TraitStatType[] = ['atk', 'critDmg', 'hp', 'compDmg', 'skillDmg', 'bossDmg'];
+    const stat = stats[Math.floor(Math.random() * stats.length)];
     return {
       grade,
       color: colors[Math.floor(Math.random() * colors.length)],
-      stat: stats[Math.floor(Math.random() * stats.length)],
-      value: TRAIT_GRADE_META[grade].mult,
+      stat,
+      value: TRAIT_GRADE_META[grade].values[stat],
       locked: false,
     };
   }

@@ -21,7 +21,8 @@ src/
 │   ├── UnlockSystem.ts        # 新手前 30 分钟渐进解锁漏斗门控（单一数据源）
 │   ├── ShopSystem.ts          # 商业化商城状态、限购/双倍/月卡/推关战令与 PaymentAdapter 抽象
 │   ├── SummonSystem.ts        # 三池双层保底、Lv.5 心愿单、每日免费抽、召唤券抵扣与极速模式
-│   ├── SaveProtocol.ts        # V1~V5 存档兼容解析、离线挂机收益（支持 8h/12h 特权上限）
+│   ├── SaveProtocol.ts        # V1~V6 存档兼容解析、离线挂机收益（支持 8h/12h 特权上限）
+│   ├── AffixSystem.ts         # 装备随机副词条 / 太古变异 / 传奇禁忌词条 / 评分与汇总（Phase 2）
 │   └── BattleEngine.ts        # 固定步长战斗主模拟器、流派 BD 触发、随机奇遇、快照与命令入口
 ├── data/                      # 【主工程核心 · 纯数据配置层】调平衡与扩图鉴只需改这里
 │   ├── stages.ts              # 4 大主题与指数级关卡成长公式
@@ -98,5 +99,5 @@ $$\text{FinalATK} = \text{BaseATK} \times M_{\text{武器装备}} \times M_{\tex
 
 ## 四、存档版本与微信小游戏迁移指南
 
-- **本地持久化**：`localStorage` 键名 `slime_adventure_save_v1`，当前数据结构为 **`SaveDataV5`**（含 `maxStageReached`、`shop`、`summon` 预留契约，100% 向下无损兼容 `V1 ~ V4`），支持顶部「设置 → 存档导入/导出」Base64 跨设备迁移。
+- **本地持久化**：`localStorage` 键名 `slime_adventure_save_v1`，当前数据结构为 **`SaveDataV6`**（在 V5 基础上新增进阶 6 项等级、装备副词条/太古/重铸石、特性双预设与保底计数，100% 向下无损兼容 `V1 ~ V5`），支持顶部「设置 → 存档导入/导出」Base64 跨设备迁移。
 - **微信小游戏迁移**：`src/core/` 与 `src/data/` 不依赖浏览器 DOM 与 PixiJS，可直接整体拷贝至 Cocos Creator 或微信小游戏工程，仅需替换 UI 层为小游戏节点树与 `wx.setStorageSync` 即可完成多端上线。
