@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Settings,
   Shield,
+  ShoppingBag,
   Smile,
   Sparkles,
   Sword,
@@ -44,6 +45,7 @@ import {
 } from './ui/CollectionPanels';
 import { BlessingGlyph } from './ui/GameIcons';
 import { DungeonPanel, DungeonResultModal, SlimeRosterPanel } from './ui/MetaPanels';
+import { ShopModal } from './ui/ShopModal';
 
 const SAVE_STORAGE_KEY = 'slime_adventure_save_v1';
 
@@ -136,6 +138,7 @@ export function App() {
   const [muted, setMuted] = useState(false);
   const [bgmOn, setBgmOn] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveCodeInput, setSaveCodeInput] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -400,6 +403,25 @@ export function App() {
                 <Gem size={14} />
                 <span>{snapshot.gems}</span>
               </div>
+              <button
+                type="button"
+                className="hud-chip-btn"
+                onClick={() => {
+                  if (!isFeatureUnlocked('shop', snapshot.maxStageReached)) {
+                    showToast(getFeatureRule('shop').hint);
+                    return;
+                  }
+                  setShopOpen(true);
+                }}
+                title="冒险商城"
+              >
+                {isFeatureUnlocked('shop', snapshot.maxStageReached) ? (
+                  <ShoppingBag size={12} />
+                ) : (
+                  <Lock size={11} />
+                )}
+                商城
+              </button>
             </div>
 
             <div className="hud-actions">
@@ -448,6 +470,18 @@ export function App() {
                       >
                         <Download size={13} />
                         <span>存档导入/导出</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="settings-item"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          const msg = engine.simulateNextDay();
+                          refreshAndPersist(msg);
+                        }}
+                      >
+                        <FastForward size={13} />
+                        <span>模拟次日刷新(测试)</span>
                       </button>
                       <button
                         type="button"
@@ -834,6 +868,16 @@ export function App() {
               engine.clearDungeonResult();
               refreshAndPersist();
             }}
+          />
+        )}
+
+        {/* 商业化商城验证弹窗 */}
+        {shopOpen && (
+          <ShopModal
+            engine={engine}
+            maxStageReached={snapshot.maxStageReached}
+            onMutate={refreshAndPersist}
+            onClose={() => setShopOpen(false)}
           />
         )}
 

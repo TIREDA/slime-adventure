@@ -27,7 +27,8 @@ describe('BattleEngine 存档兼容与核心流转', () => {
     expect(exported.maxStageReached).toBe(5);
     expect(exported.endgame).toBeDefined();
     expect(exported.meta).toBeDefined();
-    expect(exported.shop).toBeNull();
+    expect(exported.shop).toBeDefined();
+    expect(exported.shop?.monthlyCardDaysLeft).toBe(0);
     expect(exported.summon).toBeNull();
   });
 

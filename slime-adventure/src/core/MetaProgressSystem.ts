@@ -158,11 +158,11 @@ export class MetaProgressSystem {
     }
   }
 
-  public getBlessingMultipliers(): { atkMult: number; goldMult: number; aspdMult: number } {
+  public getBlessingMultipliers(permanentActive = false): { atkMult: number; goldMult: number; aspdMult: number } {
     const calc = (id: BlessingId) => {
       const def = BLESSING_CATALOG.find((b) => b.id === id)!;
       const st = this.blessings[id];
-      if (st.remainingSec <= 0) return 1;
+      if (!permanentActive && st.remainingSec <= 0) return 1;
       return 1 + def.baseBonus + (st.level - 1) * def.perLevelBonus;
     };
     return {
@@ -172,9 +172,10 @@ export class MetaProgressSystem {
     };
   }
 
-  public refillAllDungeonKeys(): void {
+  public refillAllDungeonKeys(extraKeys = 0): void {
+    const bonus = Math.max(0, Math.floor(extraKeys));
     for (const d of DUNGEON_CATALOG) {
-      this.dungeons[d.id].keys = Math.max(this.dungeons[d.id].keys, d.dailyKeys);
+      this.dungeons[d.id].keys = Math.max(this.dungeons[d.id].keys, d.dailyKeys + bonus);
     }
   }
 }

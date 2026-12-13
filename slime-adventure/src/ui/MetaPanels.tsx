@@ -250,7 +250,7 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
             type="button"
             className="mini-action-btn secondary"
             onClick={() => {
-              engine.meta.refillAllDungeonKeys();
+              engine.refillDungeonKeys();
               onMutate('已免费补满全部副本每日钥匙！');
             }}
           >

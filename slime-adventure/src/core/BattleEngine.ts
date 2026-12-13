@@ -42,7 +42,9 @@ import {
 } from '../data/catalog';
 import { BlessingId, DUNGEON_CATALOG, DungeonId } from '../data/dungeons';
 import { SLIME_CATALOG, SlimeId } from '../data/slimes';
+import { MockPaymentAdapter, PaymentAdapter, PaymentResult, ShopSystem } from './ShopSystem';
 import { FeatureUnlockRule, getNewlyUnlockedFeatures } from './UnlockSystem';
+import { ShopReward } from '../data/shop';
 import { BOSS_TIME_LIMIT_SEC, WAVES_PER_STAGE, getMonsterStats, getStageMeta } from '../data/stages';
 
 export type BattlePhase = 'MARCHING' | 'FIGHTING' | 'BOSS_FIGHT' | 'DUNGEON_FIGHT';
@@ -260,6 +262,7 @@ export class BattleEngine {
   public readonly quests: QuestSystem;
   public readonly meta: MetaProgressSystem;
   public readonly endgame: EndgameSystem;
+  public readonly shop: ShopSystem;
 
   public stageIndex = 1;
   public maxStageReached = 1;
@@ -299,7 +302,6 @@ export class BattleEngine {
   public projectiles: ProjectileEntity[] = [];
   public scrollDistance = 0;
 
-  private savedShopData: ShopSaveData | null = null;
   private savedSummonData: SummonMetaSaveData | null = null;
   private nextEntityId = 1;
   private marchTimer = MARCH_DURATION_SEC;
@@ -322,7 +324,7 @@ export class BattleEngine {
       this.quests = new QuestSystem(parsed.quests);
       this.meta = new MetaProgressSystem(parsed.meta);
       this.endgame = new EndgameSystem(parsed.endgame);
-      this.savedShopData = parsed.shop;
+      this.shop = new ShopSystem(parsed.shop);
       this.savedSummonData = parsed.summon;
       this.pendingOfflineReward = parsed.offlineReward;
     } else {
@@ -330,6 +332,7 @@ export class BattleEngine {
       this.quests = new QuestSystem(null);
       this.meta = new MetaProgressSystem(null);
       this.endgame = new EndgameSystem(null);
+      this.shop = new ShopSystem(null);
     }
 
     this.bonuses = this.collection.getCombatBonuses();
@@ -353,9 +356,137 @@ export class BattleEngine {
       quests: this.quests.exportSave(),
       meta: this.meta.exportSave(),
       endgame: this.endgame.exportSave(),
-      shop: this.savedShopData,
+      shop: this.shop.exportSave(),
       summon: this.savedSummonData,
     };
+  }
+
+  private applyShopRewards(rewards: ShopReward[]): string[] {
+    const notes: string[] = [];
+    let needRecompute = false;
+    let needSyncLoadout = false;
+
+    for (const r of rewards) {
+      if (r.type === 'currency') {
+        switch (r.currency) {
+          case 'gems':
+            this.gems += r.amount;
+            notes.push(`钻石 +${r.amount}`);
+            break;
+          case 'crystals':
+            this.meta.crystals += r.amount;
+            notes.push(`经验水晶 +${r.amount}`);
+            break;
+          case 'forks':
+            this.meta.forks += r.amount;
+            notes.push(`遗物叉子 +${r.amount}`);
+            break;
+          case 'ore':
+            this.endgame.ore += r.amount;
+            notes.push(`蓝矿石 +${r.amount}`);
+            break;
+          case 'traitPoints':
+            this.endgame.traitPoints += r.amount;
+            notes.push(`特性点 +${r.amount}`);
+            break;
+          case 'dungeonKeys':
+            for (const d of DUNGEON_CATALOG) {
+              this.meta.dungeons[d.id].keys += r.amount;
+            }
+            notes.push(`全副本钥匙 +${r.amount}`);
+            break;
+        }
+      } else if (r.type === 'collection_item') {
+        this.collection.grantItem(r.itemId, r.amount);
+        needRecompute = true;
+        needSyncLoadout = true;
+        notes.push(`图鉴物品 ×${r.amount}`);
+      } else if (r.type === 'slime') {
+        const st = this.meta.slimes[r.slimeId];
+        const def = SLIME_CATALOG.find((s) => s.id === r.slimeId);
+        if (st && !st.unlocked) {
+          st.unlocked = true;
+          this.meta.equipSlime(r.slimeId);
+          needRecompute = true;
+          notes.push(`解锁并出战【${def?.name ?? r.slimeId}】`);
+        } else {
+          this.meta.crystals += r.duplicateCrystals;
+          notes.push(`重复史莱姆折算水晶 +${r.duplicateCrystals}`);
+        }
+      } else if (r.type === 'privilege') {
+        if (r.privilege === 'permanentBlessings') {
+          needRecompute = true;
+          notes.push('三大祝福永久常驻生效');
+        } else if (r.privilege === 'offlineCap12h') {
+          notes.push('离线挂机上限升至 12 小时');
+        } else if (r.privilege === 'extraDailyKey') {
+          for (const d of DUNGEON_CATALOG) {
+            this.meta.dungeons[d.id].keys += 1;
+          }
+          notes.push('每日副本钥匙上限 +1');
+        }
+      } else if (r.type === 'perm_stat_badge') {
+        needRecompute = true;
+        notes.push('永久战力徽章已激活');
+      } else if (r.type === 'monthly_card') {
+        notes.push(`月卡有效期 +${r.days} 天`);
+      } else if (r.type === 'stage_pass_unlock') {
+        notes.push('推关战令进阶轨已解锁');
+      }
+    }
+
+    if (needRecompute) this.recomputeStats();
+    if (needSyncLoadout) this.syncEquippedLoadout();
+    return notes;
+  }
+
+  public async checkoutShopProduct(
+    productId: string,
+    adapter: PaymentAdapter = new MockPaymentAdapter('paid')
+  ): Promise<{ ok: boolean; payment?: PaymentResult; msg: string }> {
+    const order = this.shop.createOrder(productId);
+    if (!order) {
+      const check = this.shop.canPurchase(productId);
+      return { ok: false, msg: check.reason ?? '无法购买该商品' };
+    }
+    const payment = await adapter.requestPayment(order);
+    if (payment.status !== 'paid') {
+      return { ok: false, payment, msg: payment.reason ?? '支付未完成' };
+    }
+    const fulfilled = this.fulfillShopPurchase(productId);
+    return { ok: fulfilled.ok, payment, msg: fulfilled.msg };
+  }
+
+  public fulfillShopPurchase(productId: string): { ok: boolean; msg: string } {
+    const res = this.shop.fulfillOrder(productId);
+    if (!res.ok) return { ok: false, msg: res.reason ?? '发货失败' };
+    const notes = this.applyShopRewards(res.rewards);
+    const doubleTag = res.triggeredFirstDouble ? '（含首充双倍）' : '';
+    return { ok: true, msg: `购买成功${doubleTag}：${notes.join('，')}` };
+  }
+
+  public claimMonthlyCardDaily(): { ok: boolean; msg: string } {
+    const res = this.shop.claimMonthlyCardDaily();
+    if (!res.ok) return { ok: false, msg: res.reason ?? '无法领取' };
+    this.gems += res.gems;
+    return { ok: true, msg: `领取月卡每日钻石 +${res.gems}（剩余 ${this.shop.monthlyCardDaysLeft} 天）` };
+  }
+
+  public claimStagePassMilestone(stageIndex: number, track: 'free' | 'premium'): { ok: boolean; msg: string } {
+    const res = this.shop.claimStagePass(stageIndex, track, this.maxStageReached);
+    if (!res.ok) return { ok: false, msg: res.reason ?? '无法领取' };
+    const notes = this.applyShopRewards(res.rewards);
+    return { ok: true, msg: `战令奖励已到账：${notes.join('，')}` };
+  }
+
+  public refillDungeonKeys(): void {
+    this.meta.refillAllDungeonKeys(this.shop.getExtraDailyDungeonKeys());
+  }
+
+  public simulateNextDay(): string {
+    const nextDay = this.shop.advanceTestDay();
+    this.refillDungeonKeys();
+    return `已模拟跨天至 ${nextDay}，月卡与每日副本钥匙已刷新！`;
   }
 
   public unlockOrUpgradeRelic(id: string): { ok: boolean; msg: string } {
@@ -713,7 +844,7 @@ export class BattleEngine {
     const frontMonster = this.getFrontAliveMonster();
     if (frontMonster && this.heroAttackTimer <= 0 && frontMonster.x <= ATTACK_RANGE_MAX_X) {
       this.fireHeroProjectile(frontMonster);
-      const bless = this.meta.getBlessingMultipliers();
+      const bless = this.meta.getBlessingMultipliers(this.shop.privileges.permanentBlessings);
       const effectiveAspd =
         this.stats.aspd *
         bless.aspdMult *
@@ -949,7 +1080,7 @@ export class BattleEngine {
         gemsGained = 320 + level * 90;
         this.gems += gemsGained;
       } else if (id === 'gold_rush') {
-        const bless = this.meta.getBlessingMultipliers();
+        const bless = this.meta.getBlessingMultipliers(this.shop.privileges.permanentBlessings);
         const baseGold = getMonsterStats(Math.max(this.stageIndex, level * 2), false).goldDrop;
         goldGained = baseGold.mul(48 * (1 + level * 0.45) * bless.goldMult).floor().max(50);
         this.gold = this.gold.add(goldGained);
@@ -991,14 +1122,15 @@ export class BattleEngine {
   private calculateFinalStats(): ComputedStats {
     const base = computeHeroStats(this.statLevels);
     const slimeB = this.meta.getSlimeBonuses();
-    const bless = this.meta.getBlessingMultipliers();
+    const bless = this.meta.getBlessingMultipliers(this.shop.privileges.permanentBlessings);
     const end = this.endgame.getMultipliers();
+    const shopBadges = this.shop.getPermBadgeBonuses();
     const atkMult =
       this.bonuses.weaponEquipAtkMult *
       this.bonuses.ownedAtkMult *
       slimeB.atkMult *
       bless.atkMult *
-      end.atkMult;
+      (end.atkMult + shopBadges.atk);
     const hpMult = this.bonuses.armorEquipHpMult * this.bonuses.ownedHpMult * slimeB.hpMult * end.hpMult;
     return {
       atk: base.atk.mul(atkMult).floor().max(1),
@@ -1192,7 +1324,8 @@ export class BattleEngine {
       finalDmg = finalDmg.mul(end.compDmgMult);
     }
     if (target.isBoss) {
-      finalDmg = finalDmg.mul(end.bossDmgMult);
+      const shopBadges = this.shop.getPermBadgeBonuses();
+      finalDmg = finalDmg.mul(end.bossDmgMult + shopBadges.bossDmg);
     }
     finalDmg = finalDmg.floor().max(1);
 
@@ -1216,7 +1349,7 @@ export class BattleEngine {
     if (target.hp.lte(0)) {
       target.alive = false;
       if (!this.activeDungeon) {
-        const bless = this.meta.getBlessingMultipliers();
+        const bless = this.meta.getBlessingMultipliers(this.shop.privileges.permanentBlessings);
         const feverMult = this.feverTimer > 0 ? 2 : 1;
         const goldGain = target.goldDrop.mul(bless.goldMult * end.goldMult * feverMult).floor().max(1);
         this.gold = this.gold.add(goldGain);
