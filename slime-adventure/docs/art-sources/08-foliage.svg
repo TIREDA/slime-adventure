@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="132">
+<defs>
+  <linearGradient id="fern" x2="0" y2="1"><stop stop-color="#abe845"/><stop offset="1" stop-color="#167548"/></linearGradient>
+  <g id="leaf">
+    <path fill="url(#fern)" stroke="#267644" stroke-width="3" d="M0 0Q-31-37 9-66Q30-24 0 0Z"/>
+    <path fill="#d6f975" d="M-1-9Q-10-33 7-60Q-2-32-1-9"/>
+  </g>
+  <g id="sprig">
+    <use href="#leaf" transform="rotate(-68) scale(.8)"/>
+    <use href="#leaf" transform="rotate(49) scale(.88)"/>
+    <use href="#leaf" transform="rotate(-19)"/>
+    <use href="#leaf" transform="rotate(15) scale(.72)"/>
+  </g>
+  <pattern id="edge" width="540" height="132" patternUnits="userSpaceOnUse">
+    <path fill="#24674a" d="M0 88Q55 50 155 89T330 84T540 88V132H0Z"/>
+    <use href="#sprig" transform="translate(63 103) scale(1.15)"/>
+    <use href="#sprig" transform="translate(144 103) scale(.8)"/>
+    <use href="#sprig" transform="translate(225 114) scale(.66)"/>
+    <use href="#sprig" transform="translate(315 104) scale(.92)"/>
+    <use href="#sprig" transform="translate(392 95) scale(1.23)"/>
+    <use href="#sprig" transform="translate(482 102) scale(.82)"/>
+    <path fill="#185e48" d="M0 90Q65 88 98 106Q80 90 79 77Q117 86 124 104Q244 73 337 102Q349 75 377 73L363 104Q445 82 540 90V132H0Z"/>
+  </pattern>
+</defs>
+<rect width="1080" height="132" fill="url(#edge)"/>
+</svg>
