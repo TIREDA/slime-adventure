@@ -2,7 +2,7 @@
 
 2026-12-13 · [返回来源与验收记录](./ASSET_ORIGIN.md)
 
-累计生成 **13 张透明 PNG 图集**，裁切得到 **167 张独立图标**。图集保存在 [art-sources](./art-sources/)，成品在 [public/assets/icons](../public/assets/icons/)。图集只用于追溯和重新切图，不随游戏加载。点击下方图集名称查看原图，点击单个文件名查看成品。
+累计生成 **15 张透明 PNG 图集**，裁切得到 **223 张独立图标**。图集保存在 [art-sources](./art-sources/)，成品在 [public/assets/icons](../public/assets/icons/)。图集只用于追溯和重新切图，不随游戏加载。点击下方图集名称查看原图，点击单个文件名查看成品。
 
 | 批次 | 原始图集 | 原图尺寸 | 排列 | 成品 | 首次提交 |
 | --- | --- | --- | --- | --- | --- |
@@ -256,3 +256,35 @@
 | 第一列 | 第二列 | 第三列 |
 | --- | --- | --- |
 | ![创世星灵](../public/assets/icons/slime-genesis.png)<br>[创世星灵](../public/assets/icons/slime-genesis.png) | ![符文秘境](../public/assets/icons/dungeon-rune_secret.png)<br>[符文秘境](../public/assets/icons/dungeon-rune_secret.png) | ![萌宠乐园](../public/assets/icons/dungeon-pet_paradise.png)<br>[萌宠乐园](../public/assets/icons/dungeon-pet_paradise.png) |
+
+## 补图 06　二阶装备
+
+[两阶并排对照](./art-sources/06-review.png)左半为武器，右半为防具，每对左一阶、右二阶。
+
+### [二阶武器](./art-sources/06-weapons.png)
+
+生成文件 `exec-6c827032-41da-42ea-afc2-381c5b4038b4.png`
+
+| 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- |
+| [木质短棒·重岳](../public/assets/icons/equip-wp_wood_t2.png) | [尖刺弹弓·破军](../public/assets/icons/equip-wp_wood_crit_t2.png) | [疾风树枝·疾影](../public/assets/icons/equip-wp_wood_speed_t2.png) | [学徒木杖·奥秘](../public/assets/icons/equip-wp_wood_skill_t2.png) |
+| [青铜短剑·重岳](../public/assets/icons/equip-wp_copper_t2.png) | [猎手匕首·破军](../public/assets/icons/equip-wp_copper_crit_t2.png) | [青铜双刃·疾影](../public/assets/icons/equip-wp_copper_speed_t2.png) | [翠绿魔杖·奥秘](../public/assets/icons/equip-wp_copper_skill_t2.png) |
+| [寒铁战斧·重岳](../public/assets/icons/equip-wp_iron_t2.png) | [秘银刺剑·破军](../public/assets/icons/equip-wp_iron_crit_t2.png) | [疾风回旋刃·疾影](../public/assets/icons/equip-wp_iron_speed_t2.png) | [冰霜权杖·奥秘](../public/assets/icons/equip-wp_iron_skill_t2.png) |
+| [紫晶法杖·奥秘](../public/assets/icons/equip-wp_crystal_t2.png) | [黑曜重锤·重岳](../public/assets/icons/equip-wp_crystal_heavy_t2.png) | [暗影毒针·破军](../public/assets/icons/equip-wp_crystal_crit_t2.png) | [寒冰飞刃·疾影](../public/assets/icons/equip-wp_crystal_speed_t2.png) |
+| [烈焰巨剑·重岳](../public/assets/icons/equip-wp_flame_t2.png) | [雷霆长弓·破军](../public/assets/icons/equip-wp_flame_crit_t2.png) | [黄金回旋镖·疾影](../public/assets/icons/equip-wp_flame_speed_t2.png) | [圣光激光杖·奥秘](../public/assets/icons/equip-wp_flame_skill_t2.png) |
+| [屠龙圣枪·重岳](../public/assets/icons/equip-wp_dragon_t2.png) | [血月镰刀·破军](../public/assets/icons/equip-wp_dragon_crit_t2.png) | [暗影裂空刃·疾影](../public/assets/icons/equip-wp_dragon_speed_t2.png) | [炎魔陨星杖·奥秘](../public/assets/icons/equip-wp_dragon_skill_t2.png) |
+| [星辰裁决·重岳](../public/assets/icons/equip-wp_exotic_t2.png) | [永恒诛神剑·破军](../public/assets/icons/equip-wp_exotic_crit_t2.png) | [光年疾风枪·疾影](../public/assets/icons/equip-wp_exotic_speed_t2.png) | [创世射线仪·奥秘](../public/assets/icons/equip-wp_exotic_skill_t2.png) |
+
+### [二阶防具](./art-sources/06-armors.png)
+
+生成文件 `exec-5d5fe796-6144-4302-bb4b-1f871ad49e60.png`
+
+| 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- |
+| [树叶披风·重岳](../public/assets/icons/equip-ar_leaf_t2.png) | [草编护腕·破军](../public/assets/icons/equip-ar_leaf_crit_t2.png) | [轻羽绑腿·疾影](../public/assets/icons/equip-ar_leaf_speed_t2.png) | [布艺兜帽·奥秘](../public/assets/icons/equip-ar_leaf_skill_t2.png) |
+| [硬皮护盾·重岳](../public/assets/icons/equip-ar_leather_t2.png) | [猎豹皮甲·破军](../public/assets/icons/equip-ar_leather_crit_t2.png) | [疾风皮靴·疾影](../public/assets/icons/equip-ar_leather_speed_t2.png) | [学徒法袍·奥秘](../public/assets/icons/equip-ar_leather_skill_t2.png) |
+| [精钢圆盾·重岳](../public/assets/icons/equip-ar_steel_t2.png) | [秘银轻甲·破军](../public/assets/icons/equip-ar_steel_crit_t2.png) | [风行斗篷·疾影](../public/assets/icons/equip-ar_steel_speed_t2.png) | [寒冰法衣·奥秘](../public/assets/icons/equip-ar_steel_skill_t2.png) |
+| [符文战甲·奥秘](../public/assets/icons/equip-ar_rune_t2.png) | [黑曜重盾·重岳](../public/assets/icons/equip-ar_rune_heavy_t2.png) | [暗影刺客衣·破军](../public/assets/icons/equip-ar_rune_crit_t2.png) | [冰晶轻羽甲·疾影](../public/assets/icons/equip-ar_rune_speed_t2.png) |
+| [圣光金甲·重岳](../public/assets/icons/equip-ar_gold_t2.png) | [雷霆猎装·破军](../public/assets/icons/equip-ar_gold_crit_t2.png) | [流金风衣·疾影](../public/assets/icons/equip-ar_gold_speed_t2.png) | [星辉大魔袍·奥秘](../public/assets/icons/equip-ar_gold_skill_t2.png) |
+| [不死鸟壁垒·重岳](../public/assets/icons/equip-ar_phoenix_t2.png) | [血月战衣·破军](../public/assets/icons/equip-ar_phoenix_crit_t2.png) | [裂空影甲·疾影](../public/assets/icons/equip-ar_phoenix_speed_t2.png) | [炎魔护心镜·奥秘](../public/assets/icons/equip-ar_phoenix_skill_t2.png) |
+| [创世神盾·重岳](../public/assets/icons/equip-ar_exotic_t2.png) | [永恒修罗甲·破军](../public/assets/icons/equip-ar_exotic_crit_t2.png) | [光年流光甲·疾影](../public/assets/icons/equip-ar_exotic_speed_t2.png) | [星界真理袍·奥秘](../public/assets/icons/equip-ar_exotic_skill_t2.png) |
