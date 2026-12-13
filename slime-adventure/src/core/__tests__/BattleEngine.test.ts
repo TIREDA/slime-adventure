@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BattleEngine, SaveDataV1, SaveDataV4 } from '../BattleEngine';
+import { BattleEngine, SaveDataV1, SaveDataV5 } from '../BattleEngine';
 import { EndgameSystem, RELIC_CATALOG, RESEARCH_CATALOG } from '../EndgameSystem';
 
 describe('BattleEngine 存档兼容与核心流转', () => {
-  it('兼容 V1 旧存档并升级导出为 V4', () => {
+  it('兼容 V1 旧存档并升级导出为 V5', () => {
     const v1: SaveDataV1 = {
       version: 1,
       savedAt: Date.now() - 60_000,
@@ -16,15 +16,49 @@ describe('BattleEngine 存档兼容与核心流转', () => {
 
     const engine = new BattleEngine(v1);
     expect(engine.stageIndex).toBe(5);
+    expect(engine.maxStageReached).toBe(5);
     expect(engine.isLooping).toBe(true);
     expect(engine.gems).toBe(1200);
     expect(engine.gold.toNumber()).toBeCloseTo(50_000, 0);
 
-    const exported: SaveDataV4 = engine.exportSave();
-    expect(exported.version).toBe(4);
+    const exported: SaveDataV5 = engine.exportSave();
+    expect(exported.version).toBe(5);
     expect(exported.stageIndex).toBe(5);
+    expect(exported.maxStageReached).toBe(5);
     expect(exported.endgame).toBeDefined();
     expect(exported.meta).toBeDefined();
+    expect(exported.shop).toBeNull();
+    expect(exported.summon).toBeNull();
+  });
+
+  it('V5 存档持有 12h 离线特权时离线收益上限扩展至 720 分钟', () => {
+    const base = new BattleEngine(null).exportSave();
+    const tenHoursAgo = Date.now() - 10 * 60 * 60_000;
+
+    const normalEngine = new BattleEngine({ ...base, savedAt: tenHoursAgo, stageIndex: 6, maxStageReached: 8 });
+    expect(normalEngine.pendingOfflineReward?.minutes).toBe(480);
+    expect(normalEngine.maxStageReached).toBe(8);
+
+    const vipEngine = new BattleEngine({
+      ...base,
+      savedAt: tenHoursAgo,
+      stageIndex: 6,
+      maxStageReached: 8,
+      shop: {
+        purchaseCounts: {},
+        firstDoubleUsed: {},
+        privileges: { permanentBlessings: true, offlineCap12h: true, extraDailyKey: true },
+        monthlyCardDaysLeft: 0,
+        monthlyCardLastClaimDay: null,
+        passPremiumUnlocked: false,
+        passFreeClaimed: [],
+        passPremiumClaimed: [],
+        permStatBadges: {},
+        dayOffset: 0,
+      },
+    });
+    expect(vipEngine.pendingOfflineReward?.minutes).toBe(600);
+    expect(vipEngine.exportSave().shop?.privileges.offlineCap12h).toBe(true);
   });
 
   it('离线超过 2 分钟生成离线宝箱，领取后清空并增加金币', () => {

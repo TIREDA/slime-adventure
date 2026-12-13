@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Check, Coins, Gem, KeyRound, Play, RefreshCw, Zap } from 'lucide-react';
+import { Check, Coins, Gem, KeyRound, Lock, Play, RefreshCw, Zap } from 'lucide-react';
 import { BattleEngine, DungeonResultModalInfo } from '../core/BattleEngine';
+import { getFeatureRule, isFeatureUnlocked } from '../core/UnlockSystem';
 import { RARITY_MAP } from '../data/catalog';
 import { BLESSING_CATALOG, DUNGEON_CATALOG } from '../data/dungeons';
 import { SLIME_CATALOG, SlimeId, getSlimeUpgradeCrystalCost } from '../data/slimes';
@@ -68,15 +69,31 @@ export function SlimeRosterPanel({ engine, onMutate }: MetaPanelProps) {
           <button
             type="button"
             className={`subtab-pill ${subTab === 'relics' ? 'active' : ''}`}
-            onClick={() => setSubTab('relics')}
+            onClick={() => {
+              if (!isFeatureUnlocked('relics', engine.maxStageReached)) {
+                onMutate(getFeatureRule('relics').hint);
+                return;
+              }
+              setSubTab('relics');
+            }}
           >
+            {!isFeatureUnlocked('relics', engine.maxStageReached) && <Lock size={11} style={{ marginRight: 3 }} />}
             遗物(7槽)
           </button>
           <button
             type="button"
             className={`subtab-pill ${subTab === 'traits' ? 'active' : ''}`}
-            onClick={() => setSubTab('traits')}
+            onClick={() => {
+              if (!isFeatureUnlocked('advancedGrowth', engine.maxStageReached)) {
+                onMutate(getFeatureRule('advancedGrowth').hint);
+                return;
+              }
+              setSubTab('traits');
+            }}
           >
+            {!isFeatureUnlocked('advancedGrowth', engine.maxStageReached) && (
+              <Lock size={11} style={{ marginRight: 3 }} />
+            )}
             特性洗练
           </button>
         </div>
@@ -201,15 +218,29 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
           <button
             type="button"
             className={`subtab-pill ${subTab === 'mine' ? 'active' : ''}`}
-            onClick={() => setSubTab('mine')}
+            onClick={() => {
+              if (!isFeatureUnlocked('relics', engine.maxStageReached)) {
+                onMutate(getFeatureRule('relics').hint);
+                return;
+              }
+              setSubTab('mine');
+            }}
           >
+            {!isFeatureUnlocked('relics', engine.maxStageReached) && <Lock size={11} style={{ marginRight: 3 }} />}
             挖矿科研
           </button>
           <button
             type="button"
             className={`subtab-pill ${subTab === 'village' ? 'active' : ''}`}
-            onClick={() => setSubTab('village')}
+            onClick={() => {
+              if (!isFeatureUnlocked('relics', engine.maxStageReached)) {
+                onMutate(getFeatureRule('relics').hint);
+                return;
+              }
+              setSubTab('village');
+            }}
           >
+            {!isFeatureUnlocked('relics', engine.maxStageReached) && <Lock size={11} style={{ marginRight: 3 }} />}
             战利品村落
           </button>
         </div>

@@ -1,41 +1,42 @@
-# 《史莱姆大冒险》技术架构、数值与视觉规范文档
+# 《史莱姆大冒险》技术架构、数值与外部 AI 表现层接管契约
 
-> 本文档与当前代码库 100% 同步，记录最终落地的架构分层、数值公式、视觉比例规范、美术切图流水线与跨端迁移指南。
+> 本文档与当前代码库同步，记录核心分层架构、数值公式、存档协议，以及供**外部设计 AI 接管页面 UI、动效演出与美术素材**的完整接口契约。
 
 ---
 
-## 一、系统分层架构
+## 一、系统分层架构（Headless Core 优先）
 
-采用严格单向数据流的 **4 层解耦架构**：
+采用严格单向数据流的 **4 层解耦架构**（主工程聚焦 `core/` 与 `data/`；`ui/`、`render/`、`audio/`、`public/assets/` 可由外部设计 AI 整体替换或重做）：
 
 ```text
 src/
-├── core/                      # 【纯 TS 核心层】零 DOM / 零 PixiJS 依赖，可直接跑在 Node 或微信小游戏
+├── core/                      # 【主工程核心 · 纯 TS】零 DOM / 零 PixiJS 依赖，可直接跑在 Node 或微信小游戏
 │   ├── BigNumber.ts           # 尾数+指数大数运算，支持 K/M/B/T/AA/AB... 格式化
-│   ├── EventBus.ts            # 强类型事件总线（Core -> Render / Audio）
-│   ├── GrowthSystem.ts        # 6 大金币属性成长与 O(1) 等比求和费用计算
+│   ├── EventBus.ts            # 强类型事件总线（Core -> Render / Audio / UI 表现钩子）
+│   ├── GrowthSystem.ts        # 6 大金币属性成长（斜率 1.055~1.08，暴击率 Lv.200 满 100%）与 O(1) 等比求和
 │   ├── CollectionSystem.ts    # 三池抽卡、Lv.1~10 概率成长、双加成汇总、5合1一键强化
 │   ├── QuestSystem.ts         # 单线无限递进引导任务链
-│   ├── MetaProgressSystem.ts  # 5 只史莱姆养成、四大副本进度与钥匙、三大祝福 Buff
-│   ├── EndgameSystem.ts       # 7 槽遗物、5 槽 F~SS 特性洗练与羁绊、挖矿、科研树、村落（带乘区脏标记缓存）
-│   ├── SaveProtocol.ts        # V1~V4 存档兼容解析与离线挂机收益计算
-│   └── BattleEngine.ts        # 固定步长战斗主模拟器、流派 BD 触发、随机奇遇
-├── data/                      # 【纯数据配置层】调平衡只需改这里
+│   ├── MetaProgressSystem.ts  # 史莱姆养成、资源副本进度与钥匙、三大祝福 Buff
+│   ├── EndgameSystem.ts       # 7 槽遗物、5 槽特性洗练与羁绊、挖矿、科研树、村落（带乘区脏标记缓存）
+│   ├── UnlockSystem.ts        # 新手前 30 分钟渐进解锁漏斗门控（单一数据源）
+│   ├── SaveProtocol.ts        # V1~V5 存档兼容解析、离线挂机收益（支持 8h/12h 特权上限）
+│   └── BattleEngine.ts        # 固定步长战斗主模拟器、流派 BD 触发、随机奇遇、快照与命令入口
+├── data/                      # 【主工程核心 · 纯数据配置层】调平衡与扩图鉴只需改这里
 │   ├── stages.ts              # 4 大主题与指数级关卡成长公式
-│   ├── catalog.ts             # 7 阶品质、武器/防具、6 技能、5 同伴、卡池权重
-│   ├── slimes.ts              # 5 只特色史莱姆定义
-│   └── dungeons.ts            # 四大资源副本与三大祝福配置
-├── render/                    # 【PixiJS v8 WebGL 渲染层】
-│   ├── StageCanvas.ts         # 540×460 竖屏舞台、2.5D 前景视差、Bloom 泛光、顿帧、动态镜头
-│   ├── VfxHelpers.ts          # 飘字/粒子/金币对象池与闪电折线几何工具
-│   └── VfxTextures.ts         # 离屏 Canvas 柔光/羽化接触阴影/陨石/冰刺/刀光/星芒纹理工厂
-├── audio/
-│   └── SoundFX.ts             # 零外部音频依赖的 Web Audio 打击音效 + 奇幻循环 BGM + 震动反馈
-└── ui/                        # 【React 交互面板层】
-    ├── GameIcons.tsx          # 定制双色矢量徽章
-    ├── CollectionPanels.tsx   # 武器/防具/技能/同伴网格、三池商店、逐张翻牌抽卡弹窗、离线宝箱
-    ├── MetaPanels.tsx         # 史莱姆军团、四大副本、副本结算弹窗
-    └── EndgamePanels.tsx      # 7 槽遗物、特性洗练锁定、6×5 地下挖矿、科研树、战利品村落
+│   ├── catalog.ts             # 7 阶品质、武器/防具、技能、同伴、卡池权重
+│   ├── slimes.ts              # 史莱姆军团定义
+│   └── dungeons.ts            # 资源副本与三大祝福配置
+├── render/                    # 【外部 AI 可替换 · 战斗舞台渲染层】
+│   ├── StageCanvas.ts         # 战斗舞台与实体渲染（消费 BattleEngine 状态与 EventBus）
+│   ├── VfxHelpers.ts          # 飘字/粒子/金币对象池
+│   └── VfxTextures.ts         # 特效纹理工厂
+├── audio/                     # 【外部 AI 可替换 · 音频层】
+│   └── SoundFX.ts             # Web Audio 合成音效与 BGM（可替换为外部音频资产）
+└── ui/                        # 【外部 AI 可替换 · React 交互界面层（主工程仅维护极简验证壳）】
+    ├── GameIcons.tsx          # 占位矢量徽章
+    ├── CollectionPanels.tsx   # 装备/技能/同伴与三池召唤面板
+    ├── MetaPanels.tsx         # 史莱姆、副本与结算面板
+    └── EndgamePanels.tsx      # 遗物、特性洗练、挖矿、科研、村落面板
 ```
 
 ---
@@ -66,36 +67,31 @@ $$\text{FinalATK} = \text{BaseATK} \times M_{\text{武器装备}} \times M_{\tex
 
 ---
 
-## 三、视觉与舞台比例规范
+## 三、外部 AI 视觉 / 页面 / 素材接管契约
 
-### 3.1 奶油果冻可爱风色板（`src/styles.css`）
-- **背景与工作区**：牛奶糖米白 `#FFFDF7`、嫩薄荷奶油坞栏 `#E7F7ED`、纯白滴胶卡片 `#FFFFFF`
-- **文字体系**：温暖可可棕 `#4A3527`（主文字）、柔棕 `#7B6657`（次级），零纯黑
-- **操作与强调色**：果冻翠绿 `#32CF6D`（主升级）、芒果黄 `#FFC436`（金币/高亮）、蜜桃粉 `#FF6B8B`（Boss/红点）、天空蓝 `#4CC3FF`（召唤）
-- **顶部悬浮 HUD**：轻磨砂半透明玻璃（`rgba(255,253,248, 0.56~0.62)` + `backdrop-filter: blur(8px)`）
+> 外部设计 AI 重做前端页面、动画或替换素材时，**只需对接以下 3 类接口与素材目录约定，无需改动 `src/core/` 与 `src/data/`**。
 
-### 3.2 竖屏舞台与反差萌体型比例（`src/render/StageCanvas.ts`）
-- **逻辑画布**：`540 × 460`（匹配 9:16 竖屏 47% 高度战斗区，水平零裁剪）
-- **索敌边界**：主角站位 `HERO_X = 108`，严格限制 `m.x <= 485` 才触发普攻、同伴与技能索敌，杜绝隔空打屏幕外怪物
-- **角色基准高度**：
-  - 主角史莱姆：`42px`（娇小 Q 弹）
-  - 萌宠同伴：`34px ~ 42px`
-  - 普通小怪：`98px`（随机个体浮差 `0.82x ~ 1.24x`，精英 `1.32x`）
-  - Boss 哥布林王：`178px`（与史莱姆形成 4.2 倍视觉反差萌）
+### 3.1 只读状态与命令接口（UI ↔ Engine）
+- **状态读取**：定时或事件驱动调用 `engine.getSnapshot(): BattleSnapshot`，获取关卡（`stageIndex / maxStageReached / stageLabel`）、资源（`gold / gems / crystals / forks`）、属性与等级（`stats / statLevels / bonuses`）、技能冷却、任务、离线奖励与 Boss 状态。
+- **解锁门控查询**：统一调用 `isFeatureUnlocked(featureId, snapshot.maxStageReached)`（[UnlockSystem.ts](../src/core/UnlockSystem.ts)），确保任意新 UI 都遵守新手渐进解锁漏斗。
+- **玩家操作命令**：全部走 `BattleEngine` 公开方法（`upgradeStat`、`pullGacha`、`enhancePool`、`autoEquipBestGear`、`startDungeon`、`sweepDungeon`、`unlockOrEquipSlime`、`unlockOrUpgradeRelic`、`rerollTraits` 等），禁止在 UI 层直接改写内部数值。
 
----
+### 3.2 表现层事件钩子（`engine.events.on(...)`）
+渲染层、动效层与音效层通过 `EventBus` 订阅以下事件触发视觉/听觉反馈：
+- 战斗打击：`heroAttacked`、`companionAttacked`、`damageDealt`、`monsterAttacked`、`monsterKilled`、`heroDamaged`
+- 技能与流派：`skillCast`、`slimeUltimate`、`relicProc`（`coin_volley / companion_lightning / skill_echo`）、`randomEncounter`
+- 进程与解锁：`bossWarning`、`stageCleared`、`bossFailed`、`statUpgraded`、`featureUnlocked`
 
-## 四、美术资产切图流水线
-
-项目内置基于 `sharp` 的自动化素材处理脚本（边界 BFS Flood-Fill 去白底 + 2-Pass 抗锯齿去白边，100% 保留角色内部眼睛高光）：
-- `scripts/process-assets.mjs`：背景水平镜像无缝拼接 + 主角/哥布林/Boss 去底
-- `scripts/process-extra-assets.mjs`：前景草叶遮挡层无缝拼接 + 赤焰小龙/秘法雪鸮去底
-- `scripts/slice-icons.mjs`：3×2 属性与技能图标图集切分（输出 `128×128` 透明 PNG）
-- `scripts/slice-batch2.mjs`：3×2 防具、3 只同伴（含自动水平翻转朝向）与 3 只新大关怪物切分
+### 3.3 舞台坐标与素材目录约定（参考基准）
+- **逻辑战斗坐标**：画布基准 `540 × 460`，主角站位 `HERO_X = 108`、地面 `GROUND_Y = 305`、索敌右边界 `ATTACK_RANGE_MAX_X = 485`（外部重做舞台时按比例缩放即可）。
+- **素材目录（`public/assets/`）**：
+  - 角色/怪物/背景：`hero-slime.png`、`boss-*.png`、`monster-*.png`、`comp-*.png`、`bg-*.webp`、`fg-*.png`
+  - 图标目录：`public/assets/icons/`（按 `stat-<key>.png`、道具/技能 ID 映射；若外部 AI 提供新图集，直接按相同路径替换即可，无需改逻辑代码）。
+  - 项目内原有 `scripts/process-*.mjs` 与 `scripts/slice-*.mjs` 保留作为可选切图工具，不再作为主工程强制前置流程。
 
 ---
 
-## 五、存档版本与微信小游戏迁移指南
+## 四、存档版本与微信小游戏迁移指南
 
-- **本地持久化**：`localStorage` 键名 `slime_adventure_save_v1`，当前数据结构为 `SaveDataV4`（向下无损兼容 V1/V2/V3），支持顶部「设置 → 存档导入/导出」Base64 跨设备迁移。
+- **本地持久化**：`localStorage` 键名 `slime_adventure_save_v1`，当前数据结构为 **`SaveDataV5`**（含 `maxStageReached`、`shop`、`summon` 预留契约，100% 向下无损兼容 `V1 ~ V4`），支持顶部「设置 → 存档导入/导出」Base64 跨设备迁移。
 - **微信小游戏迁移**：`src/core/` 与 `src/data/` 不依赖浏览器 DOM 与 PixiJS，可直接整体拷贝至 Cocos Creator 或微信小游戏工程，仅需替换 UI 层为小游戏节点树与 `wx.setStorageSync` 即可完成多端上线。

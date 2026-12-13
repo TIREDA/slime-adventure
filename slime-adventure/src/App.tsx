@@ -19,14 +19,12 @@ import {
 } from 'lucide-react';
 import { soundFX } from './audio/SoundFX';
 import {
+  AnySaveData,
   BattleEngine,
   BattleSnapshot,
-  SaveDataV1,
-  SaveDataV2,
-  SaveDataV3,
-  SaveDataV4,
   SkillId,
 } from './core/BattleEngine';
+import { getFeatureRule, isFeatureUnlocked } from './core/UnlockSystem';
 import { GachaPullResult } from './core/CollectionSystem';
 import {
   BuyMode,
@@ -100,12 +98,19 @@ function decodeSaveBase64(encoded: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-function loadSavedData(): SaveDataV1 | SaveDataV2 | SaveDataV3 | SaveDataV4 | null {
+function loadSavedData(): AnySaveData | null {
   try {
     const raw = localStorage.getItem(SAVE_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as SaveDataV1 | SaveDataV2 | SaveDataV3 | SaveDataV4;
-    if (parsed && (parsed.version === 1 || parsed.version === 2 || parsed.version === 3 || parsed.version === 4)) {
+    const parsed = JSON.parse(raw) as AnySaveData;
+    if (
+      parsed &&
+      (parsed.version === 1 ||
+        parsed.version === 2 ||
+        parsed.version === 3 ||
+        parsed.version === 4 ||
+        parsed.version === 5)
+    ) {
       return parsed;
     }
     return null;
@@ -199,13 +204,18 @@ export function App() {
 
     const saveTimer = window.setInterval(persistNow, 5000);
     window.addEventListener('beforeunload', persistNow);
+    const offUnlock = engine.events.on('featureUnlocked', ({ features }) => {
+      const names = features.map((f) => f.name).join('、');
+      showToast(`🎉 新功能解锁：${names}！`);
+    });
 
     return () => {
       window.clearInterval(uiTimer);
       window.clearInterval(saveTimer);
       window.removeEventListener('beforeunload', persistNow);
+      offUnlock();
     };
-  }, [persistNow]);
+  }, [persistNow, showToast]);
 
   const stopHoldUpgrade = () => {
     if (holdTimerRef.current !== null) {
@@ -277,7 +287,7 @@ export function App() {
   const handleImportSaveCode = () => {
     try {
       const decoded = decodeSaveBase64(saveCodeInput.trim());
-      const parsed = JSON.parse(decoded) as SaveDataV4;
+      const parsed = JSON.parse(decoded) as AnySaveData;
       if (!parsed || typeof parsed.version !== 'number') {
         showToast('存档码格式无效');
         return;
@@ -764,19 +774,43 @@ export function App() {
           <button
             type="button"
             className={`tab-item ${activeTab === 'dungeons' ? 'active' : ''}`}
-            onClick={() => setActiveTab('dungeons')}
+            onClick={() => {
+              if (!isFeatureUnlocked('dungeons', snapshot.maxStageReached)) {
+                showToast(getFeatureRule('dungeons').hint);
+                return;
+              }
+              setActiveTab('dungeons');
+            }}
           >
-            {hasDungeonDot && <span className="red-dot" />}
-            <Castle size={18} strokeWidth={2.2} />
+            {isFeatureUnlocked('dungeons', snapshot.maxStageReached) && hasDungeonDot && (
+              <span className="red-dot" />
+            )}
+            {isFeatureUnlocked('dungeons', snapshot.maxStageReached) ? (
+              <Castle size={18} strokeWidth={2.2} />
+            ) : (
+              <Lock size={16} strokeWidth={2.2} />
+            )}
             <span>冒险</span>
           </button>
           <button
             type="button"
             className={`tab-item ${activeTab === 'gacha' ? 'active' : ''}`}
-            onClick={() => setActiveTab('gacha')}
+            onClick={() => {
+              if (!isFeatureUnlocked('gacha', snapshot.maxStageReached)) {
+                showToast(getFeatureRule('gacha').hint);
+                return;
+              }
+              setActiveTab('gacha');
+            }}
           >
-            {hasGachaDot && <span className="red-dot" />}
-            <Sparkles size={18} strokeWidth={2.2} />
+            {isFeatureUnlocked('gacha', snapshot.maxStageReached) && hasGachaDot && (
+              <span className="red-dot" />
+            )}
+            {isFeatureUnlocked('gacha', snapshot.maxStageReached) ? (
+              <Sparkles size={18} strokeWidth={2.2} />
+            ) : (
+              <Lock size={16} strokeWidth={2.2} />
+            )}
             <span>召唤</span>
           </button>
         </nav>

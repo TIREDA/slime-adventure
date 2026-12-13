@@ -15,6 +15,10 @@ const DT = 0.2; // 200ms 步长快速模拟
 const TOTAL_STEPS = Math.floor((SIM_MINUTES * 60) / DT);
 const poolOrder = ['equip', 'skill', 'companion'] as const;
 let poolCursor = 0;
+let totalStatUpgrades = 0;
+engine.events.on('statUpgraded', ({ levelsGained }) => {
+  totalStatUpgrades += levelsGained;
+});
 
 console.log('=== 史莱姆大冒险 · 30分钟严格难度自动数值压测 ===');
 console.log('时间  | 关卡 | 攻击力   | 血量     | 钻石 | 金币     | 状态');
@@ -28,10 +32,12 @@ for (let step = 1; step <= TOTAL_STEPS; step++) {
     // 1. 领任务钻
     engine.claimQuestReward();
 
-    // 2. 自动买属性（攻、血、回血、攻速、暴率、暴伤均衡投入）
+    // 2. 自动买属性（攻、血、回血、攻速、暴率、暴伤均衡投入，模拟真实玩家连点 ×10 / ×1）
     const priority: StatKey[] = ['atk', 'hp', 'hpRegen', 'aspd', 'critRate', 'critDmg'];
     for (const key of priority) {
-      engine.upgradeStat(key, 1);
+      if (!engine.upgradeStat(key, 10)) {
+        engine.upgradeStat(key, 1);
+      }
     }
 
     // 3. 攒够 500 钻自动 11 连抽 + 一键强化 + 穿最强装
@@ -67,5 +73,5 @@ for (let step = 1; step <= TOTAL_STEPS; step++) {
 const end = engine.getSnapshot();
 console.log('------------------------------------------------------------------');
 console.log(
-  `压测结束：30分钟到达关卡 ${end.stageLabel}，ATK=${end.stats.atk.format()}，HP=${end.stats.maxHp.format()}，已解锁技能=${engine.collection.equippedSkills.length}，同伴=${engine.collection.equippedCompanions.length}`
+  `压测结束：30分钟到达关卡 ${end.stageLabel}（最高 ${end.maxStageReached} 关），有效升级 ${totalStatUpgrades} 级，ATK=${end.stats.atk.format()}，HP=${end.stats.maxHp.format()}，暴击率=${(end.stats.critRate * 100).toFixed(1)}%，已解锁技能=${engine.collection.equippedSkills.length}，同伴=${engine.collection.equippedCompanions.length}`
 );

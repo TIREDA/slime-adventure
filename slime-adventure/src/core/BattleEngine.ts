@@ -26,6 +26,9 @@ import {
   SaveDataV2,
   SaveDataV3,
   SaveDataV4,
+  SaveDataV5,
+  ShopSaveData,
+  SummonMetaSaveData,
   parseSaveData,
 } from './SaveProtocol';
 import {
@@ -39,11 +42,22 @@ import {
 } from '../data/catalog';
 import { BlessingId, DUNGEON_CATALOG, DungeonId } from '../data/dungeons';
 import { SLIME_CATALOG, SlimeId } from '../data/slimes';
+import { FeatureUnlockRule, getNewlyUnlockedFeatures } from './UnlockSystem';
 import { BOSS_TIME_LIMIT_SEC, WAVES_PER_STAGE, getMonsterStats, getStageMeta } from '../data/stages';
 
 export type BattlePhase = 'MARCHING' | 'FIGHTING' | 'BOSS_FIGHT' | 'DUNGEON_FIGHT';
 export type { CompanionId, DungeonId, SkillId, SlimeId };
-export type { AnySaveData, OfflineRewardInfo, SaveDataV1, SaveDataV2, SaveDataV3, SaveDataV4 };
+export type {
+  AnySaveData,
+  OfflineRewardInfo,
+  SaveDataV1,
+  SaveDataV2,
+  SaveDataV3,
+  SaveDataV4,
+  SaveDataV5,
+  ShopSaveData,
+  SummonMetaSaveData,
+};
 
 export interface ActiveSkillRuntime {
   id: SkillId;
@@ -188,11 +202,15 @@ export interface BattleEvents {
     newLevel: number;
     levelsGained: number;
   };
+  featureUnlocked: {
+    features: FeatureUnlockRule[];
+  };
   [key: string]: unknown;
 }
 
 export interface BattleSnapshot {
   stageIndex: number;
+  maxStageReached: number;
   stageLabel: string;
   themeName: string;
   phase: BattlePhase;
@@ -244,6 +262,7 @@ export class BattleEngine {
   public readonly endgame: EndgameSystem;
 
   public stageIndex = 1;
+  public maxStageReached = 1;
   public waveIndex = 1;
   public phase: BattlePhase = 'MARCHING';
   public isLooping = false;
@@ -280,6 +299,8 @@ export class BattleEngine {
   public projectiles: ProjectileEntity[] = [];
   public scrollDistance = 0;
 
+  private savedShopData: ShopSaveData | null = null;
+  private savedSummonData: SummonMetaSaveData | null = null;
   private nextEntityId = 1;
   private marchTimer = MARCH_DURATION_SEC;
   private heroAttackTimer = 0;
@@ -292,6 +313,7 @@ export class BattleEngine {
     const parsed = parseSaveData(initialSave);
     if (parsed) {
       this.stageIndex = parsed.stageIndex;
+      this.maxStageReached = parsed.maxStageReached;
       this.isLooping = parsed.isLooping;
       this.gold = parsed.gold;
       this.gems = parsed.gems;
@@ -300,6 +322,8 @@ export class BattleEngine {
       this.quests = new QuestSystem(parsed.quests);
       this.meta = new MetaProgressSystem(parsed.meta);
       this.endgame = new EndgameSystem(parsed.endgame);
+      this.savedShopData = parsed.shop;
+      this.savedSummonData = parsed.summon;
       this.pendingOfflineReward = parsed.offlineReward;
     } else {
       this.collection = new CollectionSystem(null);
@@ -315,11 +339,12 @@ export class BattleEngine {
     this.startMarch(false);
   }
 
-  public exportSave(): SaveDataV4 {
+  public exportSave(): SaveDataV5 {
     return {
-      version: 4,
+      version: 5,
       savedAt: Date.now(),
       stageIndex: this.stageIndex,
+      maxStageReached: this.maxStageReached,
       isLooping: this.isLooping,
       gold: this.gold.toJSON(),
       gems: this.gems,
@@ -328,6 +353,8 @@ export class BattleEngine {
       quests: this.quests.exportSave(),
       meta: this.meta.exportSave(),
       endgame: this.endgame.exportSave(),
+      shop: this.savedShopData,
+      summon: this.savedSummonData,
     };
   }
 
@@ -745,6 +772,7 @@ export class BattleEngine {
     const boss = this.monsters.find((m) => m.isBoss && m.alive) ?? null;
     return {
       stageIndex: this.stageIndex,
+      maxStageReached: this.maxStageReached,
       stageLabel: metaStage.label,
       themeName: this.activeDungeon ? `副本 · ${this.activeDungeon.name} Lv.${this.activeDungeon.level}` : metaStage.theme.name,
       phase: this.phase,
@@ -1232,7 +1260,9 @@ export class BattleEngine {
     if (this.phase === 'BOSS_FIGHT') {
       const clearedLabel = getStageMeta(this.stageIndex).label;
       const bossStats = getMonsterStats(this.stageIndex, true);
+      const prevMaxStage = this.maxStageReached;
       this.stageIndex += 1;
+      this.maxStageReached = Math.max(this.maxStageReached, this.stageIndex);
       this.waveIndex = 1;
       this.isLooping = false;
       this.heroHp = this.stats.maxHp;
@@ -1241,6 +1271,10 @@ export class BattleEngine {
         stageLabel: clearedLabel,
         gemReward: bossStats.gemDrop,
       });
+      const newlyUnlocked = getNewlyUnlockedFeatures(prevMaxStage, this.maxStageReached);
+      if (newlyUnlocked.length > 0) {
+        this.events.emit('featureUnlocked', { features: newlyUnlocked });
+      }
       this.startMarch(false);
       return;
     }

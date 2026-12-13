@@ -23,7 +23,7 @@
 
 ## 二、首期商品矩阵（方案 A · 测试版）
 
-商城入口置于**顶部资源栏钻石右侧 `+` 按钮 / 「商城」图标**，点击弹出商城弹窗，不挤占底部 5 个主导航 Tab。
+> **前后端分工**：主工程仅实现 `src/data/shop.ts`、`src/core/ShopSystem.ts`、`PaymentAdapter` 抽象与**极简可点击验证弹窗**（选品 → 确认支付/取消 → 发货）；商城视觉皮肤、入口图标样式、支付收银台美化与到账动画由外部设计 AI 接管。
 
 ### 2.1 首充礼包（机制与抽卡爽感）
 - **名称**：烈焰启程首充包
@@ -83,7 +83,7 @@
 
 ### 3.3 支付适配器抽象（`PaymentAdapter`）
 - 定义统一异步接口 `requestPayment(order): Promise<PaymentResult>`。
-- **测试期**：接入 `MockPaymentAdapter`，由前端拟真收银台完成「选择支付方式（微信/支付宝/银行卡样式）→ 展示订单号与商品明细 → 模拟支付成功 / 取消支付」闭环。
+- **测试期**：接入 `MockPaymentAdapter`，由极简确认弹窗完成「展示订单号与商品明细 → 模拟支付成功 / 取消支付」闭环（拟真收银台视觉样式由外部设计 AI 定制）。
 - **未来上线期**：替换为真实后端 + 支付网关（Stripe / 微信支付 / 支付宝 / 微信小游戏米大师）适配器，商城 UI 与发货逻辑零重写。
 
 ### 3.4 测试期辅助功能分离
@@ -101,10 +101,10 @@
 
 ---
 
-## 五、后续开发实施任务清单（待确认启动后执行）
+## 五、后续开发实施任务清单（引擎优先）
 
 1. 新建 `src/data/shop.ts`（定义首期商品目录、推关战令里程碑与 5 种标准奖励原语）
-2. 新建 `src/core/ShopSystem.ts` 并扩展 `SaveProtocol.ts` 至 `SaveDataV5`
+2. 新建 `src/core/ShopSystem.ts` 并对接 `SaveProtocol.ts` 中已预留的 `SaveDataV5.shop` 字段
 3. 将 `ShopSystem` 接入 `BattleEngine.ts`（统一发货、永恒祝福常驻、12h 离线、每日钥匙 +1、战力乘区预留接口）
-4. 新建 `src/ui/ShopModal.tsx`（商城多标签页 + 推关战令双轨视图 + 拟真收银台弹窗 + 到账动画）并接入 `App.tsx` 与「设置 → 模拟次日刷新」
+4. 新建极简验证壳 `src/ui/ShopModal.tsx`（仅做列表、战令领取与模拟支付成功/取消闭环，不做重视觉设计）并接入 `App.tsx` 与「设置 → 模拟次日刷新」
 5. 补齐 `ShopSystem.test.ts` 单元测试并扩展 `scripts/sim-balance.ts` 双轨压测，完成全量回归验证

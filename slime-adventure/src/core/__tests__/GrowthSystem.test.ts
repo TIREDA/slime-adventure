@@ -47,10 +47,32 @@ describe('GrowthSystem', () => {
     expect(plan.cost.lte(budget)).toBe(true);
   });
 
-  it('满级属性不再允许购买', () => {
-    const plan = calculatePurchasePlan('aspd', 200, BigNumber.from(1e12), 1);
-    expect(plan.isMaxed).toBe(true);
-    expect(plan.levelsToBuy).toBe(0);
-    expect(plan.canAfford).toBe(false);
+  it('满级属性不再允许购买，且暴击率 Lv.200 精准达到 100%', () => {
+    const planAspd = calculatePurchasePlan('aspd', 200, BigNumber.from(1e12), 1);
+    expect(planAspd.isMaxed).toBe(true);
+    expect(planAspd.levelsToBuy).toBe(0);
+    expect(planAspd.canAfford).toBe(false);
+
+    const planCrit = calculatePurchasePlan('critRate', 200, BigNumber.from(1e12), 1);
+    expect(planCrit.isMaxed).toBe(true);
+    expect(planCrit.levelsToBuy).toBe(0);
+    expect(planCrit.canAfford).toBe(false);
+
+    const stats = computeHeroStats({ ...createInitialStatLevels(), critRate: 200, aspd: 200 });
+    expect(stats.critRate).toBe(1);
+    expect(stats.aspd).toBe(2.99);
+  });
+
+  it('新斜率下 ×100 批量购买费用与逐级累加一致', () => {
+    let manualSum = BigNumber.ZERO;
+    for (let lv = 1; lv <= 100; lv++) {
+      manualSum = manualSum.add(getUpgradeCost('atk', lv, 1));
+    }
+    const plan = calculatePurchasePlan('atk', 1, BigNumber.from(1e12), 100);
+    expect(plan.levelsToBuy).toBe(100);
+    expect(plan.canAfford).toBe(true);
+    const ratio = plan.cost.toNumber() / manualSum.toNumber();
+    expect(ratio).toBeGreaterThan(0.99);
+    expect(ratio).toBeLessThan(1.01);
   });
 });

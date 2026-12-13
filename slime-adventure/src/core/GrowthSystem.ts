@@ -19,8 +19,8 @@ export const STAT_DEFINITIONS: StatDefinition[] = [
     key: 'atk',
     name: '攻击力',
     shortDesc: '提升基础伤害',
-    baseCost: 12,
-    costGrowth: 1.16,
+    baseCost: 10,
+    costGrowth: 1.055,
     maxLevel: null,
     accentColor: '#f97316',
   },
@@ -28,8 +28,8 @@ export const STAT_DEFINITIONS: StatDefinition[] = [
     key: 'hp',
     name: '生命值',
     shortDesc: '提升最大血量',
-    baseCost: 12,
-    costGrowth: 1.16,
+    baseCost: 10,
+    costGrowth: 1.055,
     maxLevel: null,
     accentColor: '#22c55e',
   },
@@ -37,8 +37,8 @@ export const STAT_DEFINITIONS: StatDefinition[] = [
     key: 'hpRegen',
     name: '生命回复',
     shortDesc: '每秒自动回血',
-    baseCost: 14,
-    costGrowth: 1.16,
+    baseCost: 12,
+    costGrowth: 1.055,
     maxLevel: null,
     accentColor: '#10b981',
   },
@@ -46,8 +46,8 @@ export const STAT_DEFINITIONS: StatDefinition[] = [
     key: 'aspd',
     name: '攻击速度',
     shortDesc: '每秒攻击次数',
-    baseCost: 30,
-    costGrowth: 1.18,
+    baseCost: 25,
+    costGrowth: 1.08,
     maxLevel: 200,
     accentColor: '#38bdf8',
   },
@@ -55,17 +55,17 @@ export const STAT_DEFINITIONS: StatDefinition[] = [
     key: 'critRate',
     name: '暴击率',
     shortDesc: '触发暴击概率',
-    baseCost: 35,
-    costGrowth: 1.17,
-    maxLevel: 1000,
+    baseCost: 25,
+    costGrowth: 1.07,
+    maxLevel: 200,
     accentColor: '#facc15',
   },
   {
     key: 'critDmg',
     name: '暴击伤害',
     shortDesc: '暴击伤害倍率',
-    baseCost: 24,
-    costGrowth: 1.16,
+    baseCost: 20,
+    costGrowth: 1.06,
     maxLevel: null,
     accentColor: '#f43f5e',
   },
@@ -104,24 +104,24 @@ export function computeHeroStats(levels: StatLevels): ComputedStats {
   const hpLv = Math.max(1, levels.hp);
   const regenLv = Math.max(1, levels.hpRegen);
   const aspdLv = Math.max(1, Math.min(200, levels.aspd));
-  const critRateLv = Math.max(1, Math.min(1000, levels.critRate));
+  const critRateLv = Math.max(1, Math.min(200, levels.critRate));
   const critDmgLv = Math.max(1, levels.critDmg);
 
   const atk = BigNumber.from(10)
-    .add(BigNumber.from((atkLv - 1) * 3.2).mul(BigNumber.pow(1.012, atkLv - 1)))
+    .add(BigNumber.from((atkLv - 1) * 0.55).mul(BigNumber.pow(1.0035, atkLv - 1)))
     .floor();
 
   const maxHp = BigNumber.from(90)
-    .add(BigNumber.from((hpLv - 1) * 28).mul(BigNumber.pow(1.012, hpLv - 1)))
+    .add(BigNumber.from((hpLv - 1) * 5.0).mul(BigNumber.pow(1.0035, hpLv - 1)))
     .floor();
 
   const hpRegen = BigNumber.from(1.5)
-    .add(BigNumber.from((regenLv - 1) * 1.1).mul(BigNumber.pow(1.012, regenLv - 1)))
+    .add(BigNumber.from((regenLv - 1) * 0.25).mul(BigNumber.pow(1.0035, regenLv - 1)))
     .floor()
     .max(1);
 
   const aspd = Number((1.0 + (aspdLv - 1) * 0.01).toFixed(2));
-  const critRate = Math.min(1, 0.05 + (critRateLv - 1) * 0.001);
+  const critRate = critRateLv >= 200 ? 1 : Math.min(1, 0.05 + (critRateLv - 1) * 0.00475);
   const critDmg = 1.5 + (critDmgLv - 1) * 0.02;
 
   return { atk, maxHp, hpRegen, aspd, critRate, critDmg };

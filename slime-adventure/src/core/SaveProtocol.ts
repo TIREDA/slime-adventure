@@ -11,6 +11,53 @@ export interface OfflineRewardInfo {
   gold: BigNumber;
 }
 
+export interface ShopSaveData {
+  purchaseCounts: Record<string, number>;
+  firstDoubleUsed: Record<string, boolean>;
+  privileges: {
+    permanentBlessings: boolean;
+    offlineCap12h: boolean;
+    extraDailyKey: boolean;
+  };
+  monthlyCardDaysLeft: number;
+  monthlyCardLastClaimDay: string | null;
+  passPremiumUnlocked: boolean;
+  passFreeClaimed: number[];
+  passPremiumClaimed: number[];
+  permStatBadges: Record<string, number>;
+  dayOffset: number;
+}
+
+export interface SummonPoolMetaSave {
+  pityLegend: number;
+  pityMythic: number;
+  wishlistItemId: string | null;
+  lastFreePullDay: string | null;
+}
+
+export interface SummonMetaSaveData {
+  fastMode: boolean;
+  tickets: Record<'equip' | 'skill' | 'companion', number>;
+  pools: Record<'equip' | 'skill' | 'companion', SummonPoolMetaSave>;
+}
+
+export interface SaveDataV5 {
+  version: 5;
+  savedAt: number;
+  stageIndex: number;
+  maxStageReached: number;
+  isLooping: boolean;
+  gold: BigNumberJSON;
+  gems: number;
+  statLevels: StatLevels;
+  collection: CollectionSaveData;
+  quests: QuestSaveData;
+  meta: MetaSaveData;
+  endgame: EndgameSaveData;
+  shop: ShopSaveData | null;
+  summon: SummonMetaSaveData | null;
+}
+
 export interface SaveDataV4 {
   version: 4;
   savedAt: number;
@@ -60,10 +107,11 @@ export interface SaveDataV1 {
   statLevels: StatLevels;
 }
 
-export type AnySaveData = SaveDataV1 | SaveDataV2 | SaveDataV3 | SaveDataV4;
+export type AnySaveData = SaveDataV1 | SaveDataV2 | SaveDataV3 | SaveDataV4 | SaveDataV5;
 
 export interface ParsedSaveState {
   stageIndex: number;
+  maxStageReached: number;
   isLooping: boolean;
   gold: BigNumber;
   gems: number;
@@ -72,14 +120,21 @@ export interface ParsedSaveState {
   quests: QuestSaveData | null;
   meta: MetaSaveData | null;
   endgame: EndgameSaveData | null;
+  shop: ShopSaveData | null;
+  summon: SummonMetaSaveData | null;
   offlineReward: OfflineRewardInfo | null;
 }
 
-export function computeOfflineReward(stageIndex: number, savedAt: number, now = Date.now()): OfflineRewardInfo | null {
+export function computeOfflineReward(
+  stageIndex: number,
+  savedAt: number,
+  now = Date.now(),
+  maxMinutes = 480
+): OfflineRewardInfo | null {
   if (!savedAt || savedAt <= 0) return null;
   const diffMinutes = Math.floor((now - savedAt) / 60_000);
   if (diffMinutes < 1) return null;
-  const cappedMin = Math.min(480, diffMinutes);
+  const cappedMin = Math.min(Math.max(1, maxMinutes), diffMinutes);
   const monsterGold = getMonsterStats(stageIndex, false).goldDrop;
   const rewardGold = monsterGold.mul(14 * 0.8 * cappedMin).floor().max(1);
   return { minutes: cappedMin, gold: rewardGold };
@@ -91,25 +146,39 @@ export function parseSaveData(initialSave?: AnySaveData | null, now = Date.now()
     (initialSave.version !== 1 &&
       initialSave.version !== 2 &&
       initialSave.version !== 3 &&
-      initialSave.version !== 4)
+      initialSave.version !== 4 &&
+      initialSave.version !== 5)
   ) {
     return null;
   }
 
   const stageIndex = Math.max(1, initialSave.stageIndex || 1);
-  const hasV2 = initialSave.version === 2 || initialSave.version === 3 || initialSave.version === 4;
-  const hasV3 = initialSave.version === 3 || initialSave.version === 4;
+  const maxStageReached =
+    initialSave.version === 5
+      ? Math.max(stageIndex, initialSave.maxStageReached || 1)
+      : stageIndex;
+  const collection = initialSave.version === 1 ? null : initialSave.collection;
+  const quests = initialSave.version === 1 ? null : initialSave.quests;
+  const meta = initialSave.version === 1 || initialSave.version === 2 ? null : initialSave.meta;
+  const endgame =
+    initialSave.version === 4 || initialSave.version === 5 ? initialSave.endgame : null;
+  const shop = initialSave.version === 5 ? (initialSave.shop ?? null) : null;
+  const summon = initialSave.version === 5 ? (initialSave.summon ?? null) : null;
+  const offlineCapMinutes = shop?.privileges?.offlineCap12h ? 720 : 480;
 
   return {
     stageIndex,
+    maxStageReached,
     isLooping: Boolean(initialSave.isLooping),
     gold: BigNumber.from(initialSave.gold),
     gems: Math.max(0, Math.floor(initialSave.gems || 0)),
     statLevels: { ...createInitialStatLevels(), ...initialSave.statLevels },
-    collection: hasV2 ? initialSave.collection : null,
-    quests: hasV2 ? initialSave.quests : null,
-    meta: hasV3 ? initialSave.meta : null,
-    endgame: initialSave.version === 4 ? initialSave.endgame : null,
-    offlineReward: computeOfflineReward(stageIndex, initialSave.savedAt, now),
+    collection,
+    quests,
+    meta,
+    endgame,
+    shop,
+    summon,
+    offlineReward: computeOfflineReward(stageIndex, initialSave.savedAt, now, offlineCapMinutes),
   };
 }
