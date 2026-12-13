@@ -46,4 +46,12 @@ node scripts/.sim-out.mjs
 | 奶油果冻可爱风主题配色与界面布局 | `src/styles.css` & `src/App.tsx` |
 | Web Audio 打击音效与奇幻循环 BGM | `src/audio/SoundFX.ts` |
 
-详细架构与设计文档请见 [docs/DESIGN_AND_ARCH.md](./docs/DESIGN_AND_ARCH.md)。
+详细文档索引：
+- **总控约束宪法与 3 期开发路线图（先读此篇）**：[docs/ROADMAP_AND_CONSTRAINTS.md](./docs/ROADMAP_AND_CONSTRAINTS.md)
+- 架构、数值与视觉规范：[docs/DESIGN_AND_ARCH.md](./docs/DESIGN_AND_ARCH.md)
+- 能力成长斜率重构与进阶 6 项扩展方案：[docs/GROWTH_SYSTEM_PLAN.md](./docs/GROWTH_SYSTEM_PLAN.md)
+- 商业化商城（方案 A）与难度守恒方案：[docs/MONETIZATION_AND_SHOP_PLAN.md](./docs/MONETIZATION_AND_SHOP_PLAN.md)
+- 统一 7 阶品质与史莱姆军团（24 只）/ 遗物 / 特性洗练方案：[docs/LEGION_RELIC_TRAIT_PLAN.md](./docs/LEGION_RELIC_TRAIT_PLAN.md)
+- 高随机装备（112 件）/ 技能（36 个·含专属特性）/ 同伴（36 只）核心抽卡设计方案：[docs/GEAR_SKILL_COMPANION_PLAN.md](./docs/GEAR_SKILL_COMPANION_PLAN.md)
+- 冒险副本（6 日常 + 千层魔塔）与周期性活动（4 周循环 + 14 天主题）方案：[docs/ADVENTURE_AND_EVENTS_PLAN.md](./docs/ADVENTURE_AND_EVENTS_PLAN.md)
+- 召唤页面与极稀有电影级演出（红/彩特写 & 伪装反转）方案：[docs/SUMMON_UX_AND_ANIMATION_PLAN.md](./docs/SUMMON_UX_AND_ANIMATION_PLAN.md)
