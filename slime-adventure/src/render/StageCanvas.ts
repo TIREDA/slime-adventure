@@ -12,7 +12,7 @@ import {
 } from 'pixi.js';
 import { soundFX } from '../audio/SoundFX';
 import { BattleEngine, CompanionId, GROUND_Y, HERO_X, MonsterEntity, SkillId } from '../core/BattleEngine';
-import { SKILL_CATALOG } from '../data/catalog';
+import { COMPANION_CATALOG, SKILL_CATALOG, companionArt } from '../data/catalog';
 import { StageTheme, getStageMeta } from '../data/stages';
 import { drawProjectile, getProjectileAccentColor } from './ProjectileRenderer';
 import { VfxObjectPools, buildJaggedPoints, strokePolyline } from './VfxHelpers';
@@ -166,13 +166,7 @@ export class StageRenderer {
   private shadowTex: Texture = Texture.WHITE;
   private frostTex: Texture = Texture.WHITE;
   private bossTex: Texture = Texture.WHITE;
-  private companionTexMap: Record<CompanionId, Texture> = {
-    chicken: Texture.WHITE,
-    snail: Texture.WHITE,
-    frog: Texture.WHITE,
-    owl: Texture.WHITE,
-    dragon: Texture.WHITE,
-  };
+  private companionTexMap = new Map<CompanionId, Texture>();
 
   private ambientMotes: AmbientMote[] = [];
   private sunRays: Graphics[] = [];
@@ -242,11 +236,7 @@ export class StageRenderer {
       shadowTex,
       frostTex,
       bossTex,
-      chickenTex,
-      snailTex,
-      frogTex,
-      owlTex,
-      dragonTex,
+      companionTextures,
     ] = await Promise.all([
       Assets.load<Texture>('/assets/bg-forest.webp'),
       Assets.load<Texture>('/assets/fg-foliage.png'),
@@ -256,11 +246,10 @@ export class StageRenderer {
       Assets.load<Texture>('/assets/monster-shadow.png'),
       Assets.load<Texture>('/assets/monster-frost.png'),
       Assets.load<Texture>('/assets/boss-goblin-king.png'),
-      Assets.load<Texture>('/assets/comp-chicken.png'),
-      Assets.load<Texture>('/assets/comp-snail.png'),
-      Assets.load<Texture>('/assets/comp-frog.png'),
-      Assets.load<Texture>('/assets/comp-owl.png'),
-      Assets.load<Texture>('/assets/comp-dragon.png'),
+      Promise.all(COMPANION_CATALOG.map(async (comp) => {
+        const texture = await Assets.load<Texture>(companionArt(comp.id)).catch(() => null);
+        return [comp.id, texture] as const;
+      })),
     ]);
 
     if (this.destroyed) {
@@ -275,13 +264,9 @@ export class StageRenderer {
     this.shadowTex = shadowTex;
     this.frostTex = frostTex;
     this.bossTex = bossTex;
-    this.companionTexMap = {
-      chicken: chickenTex,
-      snail: snailTex,
-      frog: frogTex,
-      owl: owlTex,
-      dragon: dragonTex,
-    };
+    for (const [id, texture] of companionTextures) {
+      if (texture) this.companionTexMap.set(id, texture);
+    }
 
     const canvas = this.app.canvas;
     canvas.style.width = '100%';
@@ -458,7 +443,7 @@ export class StageRenderer {
 
   private createCompanionView(id: CompanionId, _bodyColor: number): { root: Container; baseScale: number; recoil: number } {
     const root = new Container();
-    const tex = this.companionTexMap[id];
+    const tex = this.companionTexMap.get(id) ?? this.companionTexMap.get('chicken') ?? this.slimeTex;
     const compSprite = new Sprite(tex);
     compSprite.anchor.set(0.5, 0.5);
     const targetH = id === 'dragon' ? 42 : id === 'owl' ? 38 : 34;

@@ -1200,3 +1200,10 @@ export const GACHA_LEVEL_WEIGHTS: Record<number, Record<RarityId, number>> = {
 export function getGachaExpRequired(level: number): number {
   return Math.floor(25 * Math.pow(1.65, level - 1));
 }
+
+export function companionArt(id: CompanionId): string {
+  const baseId = id.replace(/_t2$/, '');
+  return COMPANION_CATALOG.find(comp => comp.id === id)?.spriteAsset ??
+    COMPANION_CATALOG.find(comp => comp.id === baseId)?.spriteAsset ??
+    `/assets/icons/comp-${baseId}.png`;
+}
