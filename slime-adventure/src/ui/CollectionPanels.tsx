@@ -16,7 +16,6 @@ import {
   ALL_EQUIPS,
   ARMOR_CATALOG,
   COMPANION_CATALOG,
-  GACHA_COST_11,
   MAX_COMPANION_SLOTS,
   PoolType,
   RARITY_MAP,
@@ -25,12 +24,7 @@ import {
   getGachaExpRequired,
 } from '../data/catalog';
 
-function collectionArt(pool: PoolType, id: string): string {
-  if (pool === 'companion') {
-    return COMPANION_CATALOG.find(comp => comp.id === id)?.spriteAsset ?? `/assets/icons/comp-${id}.png`;
-  }
-  return `/assets/icons/${pool}-${id}.png`;
-}
+import { collectionArt } from './collectionArt';
 
 function formatPercent(val: number): string {
   const pct = val * 100;
@@ -634,6 +628,7 @@ export function GachaShopPanel({ engine, gems, onPull, onDailyFreePull, onMutate
               概率公示 · Lv.{engine.collection.pools[ratePool].level}
             </h4>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, marginBottom: 10 }}>
+              <small>常规抽取概率</small>
               {getPoolDropTable(ratePool, engine.collection.pools[ratePool].level).map((row) => (
                 <div key={row.rarity} style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: row.color, fontWeight: 700 }}>{row.name}</span>
@@ -641,6 +636,7 @@ export function GachaShopPanel({ engine, gems, onPull, onDailyFreePull, onMutate
                 </div>
               ))}
             </div>
+            <small>100 抽保底传说，300 抽保底神话。保底按已开放的达标品质权重抽取，均未开放时直接获得保底品质。</small>
             <button type="button" className="modal-confirm-btn full" onClick={() => setRatePool(null)}>
               关闭
             </button>
@@ -656,7 +652,7 @@ export function GachaResultModal({
   pool,
   gems,
   animationTier,
-  hasFakeout,
+  repeatCost,
   fastMode,
   onPullAgain,
   onEnhancePool,
@@ -666,7 +662,7 @@ export function GachaResultModal({
   pool: PoolType;
   gems: number;
   animationTier?: SummonAnimationTier;
-  hasFakeout?: boolean;
+  repeatCost: number;
   fastMode?: boolean;
   onPullAgain: (pool: PoolType, pulls: 11 | 35) => void;
   onEnhancePool: (pool: PoolType) => void;
@@ -675,33 +671,27 @@ export function GachaResultModal({
   const [revealedCount, setRevealedCount] = useState(0);
 
   useEffect(() => {
-    // 极速模式下常规出货直接一步展示，保留金/红/彩高光节奏
-    if (fastMode && (!animationTier || animationTier === 'normal')) {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || (fastMode && animationTier === 'normal')) {
       setRevealedCount(results.length);
       return;
     }
     setRevealedCount(0);
     let current = 0;
-    const stepMs = results.length > 15 ? 36 : 72;
-    const startTimer = window.setTimeout(() => {
-      const iv = window.setInterval(() => {
-        current += 1;
-        setRevealedCount(current);
-        const item = results[current - 1];
-        if (item) {
-          const isHigh = RARITY_MAP[item.rarity].order >= 3;
-          if (isHigh || current % 3 === 1) {
-            soundFX.playGachaFlip(isHigh);
-          }
-        }
-        if (current >= results.length) {
-          window.clearInterval(iv);
-        }
-      }, stepMs);
-      return () => window.clearInterval(iv);
-    }, 240);
-
-    return () => window.clearTimeout(startTimer);
+    let timer: number;
+    const reveal = () => {
+      const item = results[current];
+      if (!item) return;
+      const high = RARITY_MAP[item.rarity].order >= 3;
+      if (high || current % 3 === 0) soundFX.playGachaFlip(high);
+      setRevealedCount(++current);
+      if (current < results.length) {
+        const pause = item.isFakeout ? 480 : high ? 180 : results.length > 15 ? 36 : 72;
+        timer = window.setTimeout(reveal, fastMode ? 40 : pause);
+      }
+    };
+    timer = window.setTimeout(reveal, 180);
+    return () => window.clearTimeout(timer);
   }, [results, fastMode, animationTier]);
 
   return (
@@ -709,9 +699,10 @@ export function GachaResultModal({
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3>
-            ✨ 召唤结果（共 {results.length} 件）
-            {animationTier && animationTier !== 'normal' ? ` [${animationTier.toUpperCase()}]` : ''}
-            {hasFakeout ? ' [FAKE-OUT]' : ''}
+            召唤结果 · {results.length} 件
+            {animationTier && animationTier !== 'normal' && (
+              <span className="summon-highlight">最高 {RARITY_MAP[results[0].rarity].name}</span>
+            )}
           </h3>
         </div>
         <div className="gacha-result-grid">
@@ -722,7 +713,7 @@ export function GachaResultModal({
             return (
               <div
                 key={`${r.id}-${idx}`}
-                className={`gacha-cell ${revealed ? 'revealed' : 'unrevealed'} ${isHigh && revealed ? 'high-rarity' : ''}`}
+                className={`gacha-cell ${revealed ? 'revealed' : 'unrevealed'} ${isHigh && revealed ? 'high-rarity' : ''} ${r.isFakeout && revealed ? 'surprise' : ''}`}
                 style={{
                   borderColor: revealed ? rarity.border : '#5c402e',
                   background: revealed ? rarity.bg : '#2b1e17',
@@ -731,7 +722,7 @@ export function GachaResultModal({
               >
                 {revealed ? (
                   <>
-                    {r.isNew && <span className="new-badge">NEW</span>}
+                    {(r.isNew || r.isAncient) && <span className="new-badge">{r.isAncient ? '太古' : '新'}</span>}
                     <img className="gacha-cell-art" src={collectionArt(r.pool, r.id)} alt="" />
                     <div className="gacha-cell-name">{r.name}</div>
                     <div className="gacha-cell-rarity" style={{ color: rarity.color }}>
@@ -740,7 +731,7 @@ export function GachaResultModal({
                     </div>
                   </>
                 ) : (
-                  <div className="gacha-card-back">?</div>
+                  <img src="/assets/icons/nav-summon.png" width={32} alt="待揭晓" />
                 )}
               </div>
             );
@@ -753,12 +744,12 @@ export function GachaResultModal({
           <button
             type="button"
             className="gacha-pull-btn"
-            disabled={gems < GACHA_COST_11}
+            disabled={gems < repeatCost}
             onClick={() => onPullAgain(pool, 11)}
           >
             <span>再来 11 连</span>
             <span className="gacha-cost">
-              <Gem size={12} /> {GACHA_COST_11}
+              <Gem size={12} /> {repeatCost}
             </span>
           </button>
           <button type="button" className="modal-confirm-btn" onClick={onClose}>

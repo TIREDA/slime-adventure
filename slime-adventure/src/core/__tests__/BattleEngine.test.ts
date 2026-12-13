@@ -1,8 +1,26 @@
 ﻿import { describe, expect, it } from 'vitest';
 import { BattleEngine, SaveDataV1, SaveDataV6 } from '../BattleEngine';
+import { isSupportedSave } from '../SaveProtocol';
 import { EndgameSystem, RELIC_CATALOG, RESEARCH_CATALOG } from '../EndgameSystem';
 
 describe('BattleEngine 存档兼容与核心流转', () => {
+  it('页面读取和导入接受真实 V6 存档，拒绝缺失基础数据及未知版本', () => {
+    const save = new BattleEngine(null).exportSave();
+    expect(isSupportedSave(JSON.parse(JSON.stringify(save)))).toBe(true);
+    expect(isSupportedSave({ version: 6 })).toBe(false);
+    expect(isSupportedSave({ ...save, version: 7 })).toBe(false);
+  });
+
+  it('狂怒祝福到期时立即恢复面板攻击力', () => {
+    const engine = new BattleEngine(null);
+    const before = engine.getSnapshot().stats.atk.format();
+    engine.activateBlessing('atk');
+    expect(engine.getSnapshot().stats.atk.format()).not.toBe(before);
+    engine.meta.blessings.atk.remainingSec = 0.05;
+    engine.tick(0.1);
+    expect(engine.getSnapshot().stats.atk.format()).toBe(before);
+  });
+
   it('兼容 V1 旧存档并升级导出为 V6', () => {
     const v1: SaveDataV1 = {
       version: 1,

@@ -25,11 +25,11 @@ interface QuestTemplate {
 const INTRO_QUESTS: QuestTemplate[] = [
   { type: 'UPGRADE_ANY', target: 5, gemReward: 300, title: (t) => `升级任意属性 ${t} 次` },
   { type: 'KILL_MONSTERS', target: 10, gemReward: 350, title: (t) => `击败 ${t} 只怪物` },
-  { type: 'GACHA_PULL', target: 11, gemReward: 400, title: (t) => `在商店抽卡 ${t} 次` },
+  { type: 'GACHA_PULL', target: 11, gemReward: 400, title: (t) => `召唤 ${t} 次` },
   { type: 'ENHANCE_ANY', target: 1, gemReward: 400, title: () => `使用「一键强化」1 次` },
   { type: 'REACH_STAGE', target: 2, gemReward: 500, title: (t) => `推进至关卡 1-${t}` },
   { type: 'UPGRADE_ANY', target: 15, gemReward: 400, title: (t) => `升级任意属性 ${t} 次` },
-  { type: 'GACHA_PULL', target: 11, gemReward: 450, title: (t) => `在商店抽卡 ${t} 次` },
+  { type: 'GACHA_PULL', target: 11, gemReward: 450, title: (t) => `召唤 ${t} 次` },
   { type: 'REACH_STAGE', target: 4, gemReward: 600, title: (t) => `推进至关卡 1-${t}` },
 ];
 
@@ -95,7 +95,7 @@ export class QuestSystem {
       return { type: 'UPGRADE_ANY', target, gemReward: 350 + tier * 50, title: (t) => `升级任意属性 ${t} 次` };
     }
     if (cycle === 2) {
-      return { type: 'GACHA_PULL', target: 11, gemReward: 450 + tier * 50, title: (t) => `在商店抽卡 ${t} 次` };
+      return { type: 'GACHA_PULL', target: 11, gemReward: 450 + tier * 50, title: (t) => `召唤 ${t} 次` };
     }
     const stageTarget = 4 + tier * 2;
     const chap = Math.floor((stageTarget - 1) / 10) + 1;

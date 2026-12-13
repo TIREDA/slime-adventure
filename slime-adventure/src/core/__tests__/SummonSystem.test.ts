@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BattleEngine } from '../BattleEngine';
 import { getPoolDropTable, getPoolWishlistCandidates } from '../CollectionSystem';
 import { RARITY_MAP } from '../../data/catalog';
@@ -52,6 +52,20 @@ describe('SummonSystem 召唤核心逻辑与数据契约', () => {
     expect(['mythic', 'exotic']).toContain(resMythic!.animationTier);
     expect(engine.summon.getPoolMeta('equip').pityMythic).toBe(0);
     expect(engine.summon.getPoolMeta('equip').pityLegend).toBe(0);
+  });
+
+  it('低级池保底只提升至保底品质，不给未开放的彩色品质附加权重', () => {
+    const engine = new BattleEngine(null);
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.99999);
+    try {
+      for (const [level, expected] of [[1, 'legendary'], [4, 'legendary'], [5, 'mythic'], [7, 'exotic']] as const) {
+        engine.collection.pools.equip.level = level;
+        const [item] = engine.collection.rollGacha('equip', 1, { pityLegend: 99 });
+        expect(item.rarity).toBe(expected);
+      }
+    } finally {
+      random.mockRestore();
+    }
   });
 
   it('每日免费抽同日限 1 次，模拟跨天后恢复可抽', () => {

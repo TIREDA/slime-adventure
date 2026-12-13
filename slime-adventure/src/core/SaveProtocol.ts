@@ -157,18 +157,17 @@ export function computeOfflineReward(
   return { minutes: cappedMin, gold: rewardGold };
 }
 
+export function isSupportedSave(value: unknown): value is AnySaveData {
+  if (!value || typeof value !== 'object') return false;
+  const save = value as Partial<AnySaveData>;
+  return [1, 2, 3, 4, 5, 6].includes(save.version ?? 0)
+    && Number.isFinite(save.savedAt) && Number.isInteger(save.stageIndex) && (save.stageIndex ?? 0) > 0
+    && Number.isFinite(save.gold?.m) && Number.isFinite(save.gold?.e)
+    && Number.isFinite(save.gems) && !!save.statLevels && typeof save.statLevels === 'object';
+}
+
 export function parseSaveData(initialSave?: AnySaveData | null, now = Date.now()): ParsedSaveState | null {
-  if (
-    !initialSave ||
-    (initialSave.version !== 1 &&
-      initialSave.version !== 2 &&
-      initialSave.version !== 3 &&
-      initialSave.version !== 4 &&
-      initialSave.version !== 5 &&
-      initialSave.version !== 6)
-  ) {
-    return null;
-  }
+  if (!isSupportedSave(initialSave)) return null;
 
   const stageIndex = Math.max(1, initialSave.stageIndex || 1);
   const maxStageReached =

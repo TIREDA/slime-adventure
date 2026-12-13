@@ -10,11 +10,18 @@ interface ShopModalProps {
   onClose: () => void;
 }
 
-/**
- * 极简功能验证壳（遵循铁律 5：仅用于验证购买、月卡、战令与模拟支付闭环，视觉皮肤由外部 AI 定制）
- */
+const PRODUCT_ART: Record<string, string> = {
+  first_charge_flame: 'slime-flame',
+  privilege_eternal: 'nav-summon',
+  monthly_card_30d: 'comp-chrono_spirit',
+  stage_pass_premium: 'hud-trophy',
+};
+
 export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopModalProps) {
-  const [tab, setTab] = useState<ShopCategory>('featured');
+  const [tab, setTab] = useState<ShopCategory>(() =>
+    !engine.shop.canClaimMonthlyCardDaily() && engine.shop.hasClaimablePassOrMonthly(maxStageReached)
+      ? 'pass' : 'featured'
+  );
   const [pendingOrder, setPendingOrder] = useState<PaymentOrder | null>(null);
 
   const handleOpenCheckout = (productId: string) => {
@@ -40,12 +47,11 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal-card"
-        style={{ maxWidth: 420, maxHeight: '82vh', display: 'flex', flexDirection: 'column', gap: 10 }}
+        className="modal-card adventure-shop" role="dialog" aria-label="冒险商城"
         onClick={(e) => e.stopPropagation()}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>冒险商城（测试验证壳）</h3>
+          <h3><img src="/assets/icons/hud-shop.png" width={34} alt="" />冒险商城 <small>模拟支付</small></h3>
           <button type="button" className="mini-action-btn secondary" onClick={onClose}>
             关闭
           </button>
@@ -112,17 +118,10 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
             return (
               <div
                 key={p.id}
-                style={{
-                  border: '1px solid #d6c5b3',
-                  borderRadius: 10,
-                  padding: '8px 10px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
+                className="shop-product"
               >
-                <div style={{ textAlign: 'left' }}>
+                <img src={`/assets/icons/${PRODUCT_ART[p.id] ?? 'hud-gem'}.png`} width={40} alt="" />
+                <div className="shop-description">
                   <div style={{ fontSize: 13, fontWeight: 700 }}>
                     {p.name}
                     {hasDouble && <span style={{ marginLeft: 6, fontSize: 11, color: '#ea580c' }}>[首充双倍]</span>}

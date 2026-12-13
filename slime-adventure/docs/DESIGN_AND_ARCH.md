@@ -92,7 +92,7 @@ $$\text{FinalATK} = \text{BaseATK} \times M_{\text{武器装备}} \times M_{\tex
 - **逻辑战斗坐标**：画布基准 `540 × 460`，主角站位 `HERO_X = 108`、地面 `GROUND_Y = 305`、索敌右边界 `ATTACK_RANGE_MAX_X = 485`（重做舞台时按比例缩放即可）。
 - **素材目录（`public/assets/`）**：
   - 角色/怪物/背景：`hero-slime.png`、`boss-*.png`、`monster-*.png`、`comp-*.png`、`bg-*.webp`、`fg-*.png`
-  - 图标目录为 `public/assets/icons/`。使用 `stat-<key>.png`、`skill-<id>.png`、`equip-<id>.png`、`comp-<id>.png` 和 `nav-<入口>.png`。已有同伴优先使用 `spriteAsset`。新增图标使用 128 × 128 透明 PNG，保留轮廓与高光，缩至 32 像素时仍应能分辨。
+  - 图标目录为 `public/assets/icons/`。使用 `stat-<key>.png`、`skill-<id>.png`、`equip-<id>.png`、`comp-<id>.png`、`nav-<入口>.png`、`hud-<入口>.png`、`slime-<id>.png` 和 `dungeon-<id>.png`。已有同伴优先使用 `spriteAsset`。战斗按钮使用 96 × 96 透明 PNG，其他新增图标使用 128 × 128 透明 PNG，保留轮廓与高光，缩至 32 像素时仍应能分辨。
   - 项目内原有 `scripts/process-*.mjs` 与 `scripts/slice-*.mjs` 保留作为可选切图工具，不再作为主工程强制前置流程。
 
 ---

@@ -858,10 +858,13 @@ export class CollectionSystem {
         let qTotal = 0;
         const qEntries: Array<[RarityId, number]> = [];
         for (const r of qualified) {
-          const w = Math.max(0.01, weights[r] ?? 0.01);
+          // 保底只在已开放的品质中按比例抽取，未开放的更高品质保持零概率。
+          const w = weights[r] ?? 0;
+          if (w <= 0) continue;
           qEntries.push([r, w]);
           qTotal += w;
         }
+        if (qTotal === 0) return qualified[0];
         let roll = Math.random() * qTotal;
         for (const [r, w] of qEntries) {
           roll -= w;

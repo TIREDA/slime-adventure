@@ -4,17 +4,9 @@ import { BattleEngine, DungeonResultModalInfo } from '../core/BattleEngine';
 import { getFeatureRule, isFeatureUnlocked } from '../core/UnlockSystem';
 import { RARITY_MAP } from '../data/catalog';
 import { BLESSING_CATALOG, DUNGEON_CATALOG } from '../data/dungeons';
-import { SLIME_CATALOG, SlimeId, getSlimeUpgradeCrystalCost } from '../data/slimes';
+import { SLIME_CATALOG, getSlimeUpgradeCrystalCost } from '../data/slimes';
 import { MiningAndResearchPanel, RelicPanel, TraitsPanel, VillagePanel } from './EndgamePanels';
-import { DungeonCrestIcon } from './GameIcons';
-
-const SLIME_HUE_FILTERS: Record<SlimeId, string> = {
-  emerald: 'none',
-  flame: 'hue-rotate(-115deg) saturate(1.45) brightness(1.05)',
-  frost: 'hue-rotate(85deg) saturate(1.2) brightness(1.1)',
-  thunder: 'hue-rotate(-55deg) saturate(1.35) brightness(1.12)',
-  shadow: 'hue-rotate(155deg) saturate(1.25) brightness(0.95)',
-};
+import { collectionArt } from './collectionArt';
 
 interface MetaPanelProps {
   engine: BattleEngine;
@@ -125,10 +117,9 @@ export function SlimeRosterPanel({ engine, onMutate }: MetaPanelProps) {
                 <div key={def.id} className={`slime-card ${isActive ? 'active' : ''} ${st.unlocked ? '' : 'locked'}`}>
                   <div className="slime-avatar" style={{ borderColor: def.rarityColor }}>
                     <img
-                      src="/assets/hero-slime.png"
+                      src={`/assets/icons/slime-${def.id}.png`}
                       alt={def.name}
                       className="slime-avatar-img"
-                      style={{ filter: SLIME_HUE_FILTERS[def.id] }}
                       draggable={false}
                     />
                     <em style={{ background: def.rarityColor }}>{def.rarityName}</em>
@@ -276,7 +267,7 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
               return (
                 <div key={d.id} className="dungeon-card">
                   <div className="dungeon-icon" style={{ background: d.accentColor }}>
-                    <DungeonCrestIcon id={d.id} size={26} />
+                    <img src={`/assets/icons/dungeon-${d.id}.png`} alt="" width={42} />
                   </div>
 
                   <div className="dungeon-info">
@@ -380,7 +371,7 @@ export function DungeonResultModal({
                   className="gacha-cell"
                   style={{ borderColor: rarity.border, background: rarity.bg }}
                 >
-                  <div className="gacha-cell-emoji">{r.icon}</div>
+                  <img className="gacha-cell-art" src={collectionArt(r.pool, r.id)} alt="" />
                   <div className="gacha-cell-name">{r.name}</div>
                 </div>
               );

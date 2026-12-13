@@ -3,16 +3,13 @@ import {
   Coins,
   Download,
   FastForward,
-  Gem,
   Lock,
   Music,
   RotateCcw,
-  Settings,
-  ShoppingBag,
-  Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { isSupportedSave } from './core/SaveProtocol';
 import { soundFX } from './audio/SoundFX';
 import {
   AnySaveData,
@@ -39,7 +36,6 @@ import {
   GachaShopPanel,
   OfflineRewardModal,
 } from './ui/CollectionPanels';
-import { BlessingGlyph } from './ui/GameIcons';
 import { DungeonPanel, DungeonResultModal, SlimeRosterPanel } from './ui/MetaPanels';
 import { ShopModal } from './ui/ShopModal';
 
@@ -112,18 +108,8 @@ function loadSavedData(): AnySaveData | null {
   try {
     const raw = localStorage.getItem(SAVE_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as AnySaveData;
-    if (
-      parsed &&
-      (parsed.version === 1 ||
-        parsed.version === 2 ||
-        parsed.version === 3 ||
-        parsed.version === 4 ||
-        parsed.version === 5)
-    ) {
-      return parsed;
-    }
-    return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isSupportedSave(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -150,6 +136,7 @@ export function App() {
   const [shopOpen, setShopOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveCodeInput, setSaveCodeInput] = useState('');
+  const [battleNotice, setBattleNotice] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [gachaModal, setGachaModal] = useState<SummonBatchSummary | null>(null);
   const [panelRev, setPanelRev] = useState(0);
@@ -161,7 +148,10 @@ export function App() {
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2000);
   }, []);
 
+  // 导入或清档触发刷新时，旧引擎不能覆盖刚写入的存档。
+  const replacingSave = useRef(false);
   const persistNow = useCallback(() => {
+    if (replacingSave.current) return;
     const engine = engineRef.current;
     if (!engine) return;
     try {
@@ -216,6 +206,19 @@ export function App() {
 
     const saveTimer = window.setInterval(persistNow, 5000);
     window.addEventListener('beforeunload', persistNow);
+    // 使用与按钮相同的屏幕坐标，避免画布缩放后提示被按钮遮住。
+    let noticeTimer: number;
+    const announce = (message: string) => {
+      window.clearTimeout(noticeTimer);
+      setBattleNotice(message);
+      noticeTimer = window.setTimeout(() => setBattleNotice(null), 1900);
+    };
+    const offNotices = [
+      engine.events.on('bossWarning', ({ bossName }) => announce(`首领来袭 · ${bossName}`)),
+      engine.events.on('stageCleared', ({ stageLabel, gemReward }) => announce(`通关 ${stageLabel} · 钻石 +${gemReward}`)),
+      engine.events.on('bossFailed', ({ reason }) => announce(`${reason === 'TIMEOUT' ? '超时' : '战败'} · 自动刷怪中`)),
+      engine.events.on('randomEncounter', ({ title }) => announce(title)),
+    ];
     const offUnlock = engine.events.on('featureUnlocked', ({ features }) => {
       const names = features.map((f) => f.name).join('、');
       showToast(`🎉 新功能解锁：${names}！`);
@@ -226,6 +229,8 @@ export function App() {
       window.clearInterval(saveTimer);
       window.removeEventListener('beforeunload', persistNow);
       offUnlock();
+      offNotices.forEach(off => off());
+      window.clearTimeout(noticeTimer);
     };
   }, [persistNow, showToast]);
 
@@ -299,12 +304,15 @@ export function App() {
   const handleImportSaveCode = () => {
     try {
       const decoded = decodeSaveBase64(saveCodeInput.trim());
-      const parsed = JSON.parse(decoded) as AnySaveData;
-      if (!parsed || typeof parsed.version !== 'number') {
+      const parsed: unknown = JSON.parse(decoded);
+      if (!isSupportedSave(parsed)) {
         showToast('存档码格式无效');
         return;
       }
+      // 先验证各子系统能完整恢复，再替换当前进度。
+      new BattleEngine(parsed);
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(parsed));
+      replacingSave.current = true;
       window.location.reload();
     } catch {
       showToast('存档码解析失败，请检查是否完整');
@@ -340,6 +348,21 @@ export function App() {
     if (reward > 0) {
       soundFX.playUpgrade();
       refreshAndPersist(`任务完成！获得 +${reward} 钻石`);
+    } else {
+      const quest = engine.getSnapshot().quest;
+      if (quest.type === 'UPGRADE_ANY') {
+        setActiveTab('stats');
+        setStatTier('basic');
+      } else if (quest.type === 'GACHA_PULL') {
+        if (!isFeatureUnlocked('gacha', engine.maxStageReached)) {
+          showToast(getFeatureRule('gacha').hint);
+          return;
+        }
+        setActiveTab('gacha');
+      } else if (quest.type === 'ENHANCE_ANY') {
+        setActiveTab('equip');
+      }
+      showToast(`${quest.title}（${quest.progress}/${quest.target}）`);
     }
   };
 
@@ -401,6 +424,7 @@ export function App() {
   const handleResetSave = () => {
     if (!window.confirm('确定要清空当前存档并从 1-1 重新开始吗？')) return;
     localStorage.removeItem(SAVE_STORAGE_KEY);
+    replacingSave.current = true;
     window.location.reload();
   };
 
@@ -416,13 +440,15 @@ export function App() {
   const hasDungeonDot = Object.values(engine.meta.dungeons).some((d) => d.keys > 0);
   const hasGachaDot = snapshot.gems >= 500;
 
+  const shopUnlocked = isFeatureUnlocked('shop', snapshot.maxStageReached);
+  const hasShopReward = shopUnlocked && engine.shop.hasClaimablePassOrMonthly(snapshot.maxStageReached);
   const isBossPhase = snapshot.phase === 'BOSS_FIGHT';
   const isDungeonPhase = snapshot.phase === 'DUNGEON_FIGHT' && snapshot.activeDungeon !== null;
   const progressPct = isDungeonPhase
     ? Math.max(0, Math.min(100, (snapshot.activeDungeon!.timer / snapshot.activeDungeon!.timeLimit) * 100))
     : isBossPhase
       ? Math.max(0, Math.min(100, (snapshot.bossTimer / snapshot.bossTimeLimit) * 100))
-      : Math.max(0, Math.min(100, ((snapshot.waveIndex - 1) / snapshot.wavesPerStage) * 100));
+      : Math.max(0, Math.min(100, (snapshot.waveIndex / snapshot.wavesPerStage) * 100));
 
   return (
     <div className="app-viewport">
@@ -435,18 +461,22 @@ export function App() {
           <header className="floating-top-bar">
             <div className="currency-group">
               <div className="currency-pill gold">
-                <Coins size={14} />
+                <img src="/assets/icons/hud-coin.png" alt="金币" />
                 <span>{snapshot.gold.format()}</span>
               </div>
               <div className="currency-pill gem">
-                <Gem size={14} />
-                <span>{snapshot.gems}</span>
+                <img src="/assets/icons/hud-gem.png" alt="钻石" />
+                <span title={String(snapshot.gems)}>{snapshot.gems >= 100000 ? `${Math.floor(snapshot.gems / 1000)}K` : snapshot.gems}</span>
               </div>
+            </div>
+
+            <div className="hud-actions">
               <button
                 type="button"
-                className="hud-chip-btn"
+                className="hud-chip-btn shop-trigger"
+                aria-label={shopUnlocked ? (hasShopReward ? '商城，有奖励可领' : '商城') : '商城，到达 1-5 解锁'}
                 onClick={() => {
-                  if (!isFeatureUnlocked('shop', snapshot.maxStageReached)) {
+                  if (!shopUnlocked) {
                     showToast(getFeatureRule('shop').hint);
                     return;
                   }
@@ -454,23 +484,20 @@ export function App() {
                 }}
                 title="冒险商城"
               >
-                {isFeatureUnlocked('shop', snapshot.maxStageReached) ? (
-                  <ShoppingBag size={12} />
-                ) : (
-                  <Lock size={11} />
-                )}
-                商城
+                <img src="/assets/icons/hud-shop.png" alt="" />
+                <span>商城</span>
+                {!shopUnlocked && <Lock className="shop-lock" size={14} />}
+                {hasShopReward && <span className="red-dot" />}
               </button>
-            </div>
-
-            <div className="hud-actions">
               <button
                 type="button"
-                className={`hud-chip-btn ${snapshot.speedMultiplier === 2 ? 'active' : ''}`}
+                className={`hud-chip-btn speed-trigger ${snapshot.speedMultiplier === 2 ? 'active' : ''}`}
                 onClick={handleToggleSpeed}
                 title="切换战斗倍速"
+                aria-label="双倍战斗速度"
+                aria-pressed={snapshot.speedMultiplier === 2}
               >
-                <FastForward size={12} />
+                <img src="/assets/icons/hud-speed.png" alt="" />
                 {snapshot.speedMultiplier}x
               </button>
 
@@ -480,8 +507,10 @@ export function App() {
                   className={`hud-chip-btn ${settingsOpen ? 'active' : ''}`}
                   onClick={() => setSettingsOpen((v) => !v)}
                   title="系统设置"
+                  aria-expanded={settingsOpen}
+                  aria-label="系统设置"
                 >
-                  <Settings size={13} />
+                  <img src="/assets/icons/hud-settings.png" alt="" />
                 </button>
 
                 {settingsOpen && (
@@ -540,7 +569,7 @@ export function App() {
             </div>
           </header>
 
-          {/* 浮层 2：中上居中关卡/副本进度胶囊 */}
+          {/* 浮层 2：左上关卡/副本进度胶囊 */}
           <div className="floating-stage-pill">
             {isDungeonPhase ? (
               <div className="stage-capsule dungeon">
@@ -586,7 +615,7 @@ export function App() {
             )}
           </div>
 
-          {/* 浮层 2.5：左上实时总战力（CP）徽章 */}
+          {/* 浮层 2.5：右上实时总战力（CP）徽章 */}
           <div className="floating-cp-badge" title="综合战斗力">
             <span className="cp-label">战力</span>
             <span className="cp-val">{combatPower.format()}</span>
@@ -596,43 +625,28 @@ export function App() {
           <div className="floating-blessings">
             {BLESSING_CATALOG.map((b) => {
               const st = engine.meta.blessings[b.id];
-              const active = st.remainingSec > 0;
+              const permanent = engine.shop.privileges.permanentBlessings;
+              const active = permanent || st.remainingSec > 0;
               const mins = Math.ceil(st.remainingSec / 60);
               const pct = Math.round((b.baseBonus + (st.level - 1) * b.perLevelBonus) * 100);
-              const artSrc =
-                b.id === 'atk'
-                  ? '/assets/icons/stat-atk.png'
-                  : b.id === 'aspd'
-                    ? '/assets/icons/stat-aspd.png'
-                    : null;
+              const label = { atk: '攻击', gold: '金币', aspd: '攻速' }[b.id];
+              const status = permanent ? '永久' : active ? `${mins}分` : label;
               return (
                 <button
                   key={b.id}
                   type="button"
                   className={`bless-orb ${active ? 'active' : ''}`}
-                  style={{
-                    borderColor: active ? b.accentColor : '#ffffff',
-                    boxShadow: active
-                      ? `0 0 0 2px ${b.accentColor}44, 0 4px 12px rgba(74,53,39,0.18)`
-                      : undefined,
-                  }}
-                  title={`${b.name} +${pct}%`}
+                  aria-label={`${b.name}，${label}增加${pct}%，${active ? status : '点击激活'}`}
+                  title={`${b.name} Lv.${st.level} · ${label} +${pct}%`}
                   onClick={() => {
                     engine.activateBlessing(b.id);
-                    refreshAndPersist(`${b.name} Lv.${engine.meta.blessings[b.id].level} 已激活 (+${pct}%)`);
+                    const level = engine.meta.blessings[b.id].level;
+                    const bonus = Math.round((b.baseBonus + (level - 1) * b.perLevelBonus) * 100);
+                    refreshAndPersist(`${b.name} Lv.${level} · ${label} +${bonus}%`);
                   }}
                 >
-                  {artSrc ? (
-                    <img src={artSrc} alt={b.name} className="bless-orb-img" draggable={false} />
-                  ) : (
-                    <BlessingGlyph id={b.id} size={22} />
-                  )}
-                  <span
-                    className={`bless-orb-pill ${active ? 'on' : ''}`}
-                    style={active ? { background: b.accentColor } : undefined}
-                  >
-                    {active ? `${mins}m` : '+'}
-                  </span>
+                  <img src={`/assets/icons/hud-${b.id}.png`} alt="" draggable={false} />
+                  <span>{status}</span>
                 </button>
               );
             })}
@@ -644,17 +658,20 @@ export function App() {
             className={`floating-quest-chip ${snapshot.quest.completed ? 'completed' : ''}`}
             onClick={handleClaimQuest}
           >
-            <Trophy size={13} color={snapshot.quest.completed ? '#fef08a' : '#f59e0b'} />
-            <span className="fq-text">
-              {snapshot.quest.title} ({snapshot.quest.progress}/{snapshot.quest.target})
+            <img src="/assets/icons/hud-trophy.png" alt="任务" />
+            <span className="fq-text">{snapshot.quest.title}</span>
+            <span className="fq-count">
+              {snapshot.quest.completed ? '领取' : `${snapshot.quest.progress}/${snapshot.quest.target}`}
             </span>
             <span className="fq-reward">
-              <Gem size={10} />+{snapshot.quest.gemReward}
+              <img src="/assets/icons/hud-gem.png" alt="钻石" />+{snapshot.quest.gemReward}
             </span>
           </button>
 
-          {snapshot.rageActive && <div className="rage-badge">狂暴强化中</div>}
-          {toastMsg && <div className="stage-toast">{toastMsg}</div>}
+          {battleNotice ? (
+            <div role="status" className={`battle-notice ${isBossPhase ? 'boss' : ''}`}>{battleNotice}</div>
+          ) : snapshot.rageActive && <div className="rage-badge">狂暴强化中</div>}
+          {toastMsg && <div role="status" className="stage-toast">{toastMsg}</div>}
         </section>
 
         {/* 紧凑原生手游 6 槽快捷技能坞（未满槽位显示凹槽锁孔，增强收集欲） */}
@@ -776,6 +793,8 @@ export function App() {
 
                       <button
                         type="button"
+                        aria-label={`升级${def.name}`}
+                        onClick={(e) => { if (e.detail === 0) triggerUpgrade(def.key); }}
                         className={`tile-upgrade-btn ${plan.canAfford && !plan.isMaxed ? 'shimmer-cta' : ''}`}
                         disabled={locked || !plan.canAfford || plan.isMaxed}
                         onPointerDown={() => handlePressStart(def.key)}
@@ -918,7 +937,7 @@ export function App() {
             pool={gachaModal.pool}
             gems={snapshot.gems}
             animationTier={gachaModal.animationTier}
-            hasFakeout={gachaModal.hasFakeout}
+            repeatCost={engine.summon.calculatePullCost(gachaModal.pool, 11).gemCost}
             fastMode={engine.summon.fastMode}
             onPullAgain={handlePullGacha}
             onEnhancePool={handleEnhanceFromGacha}

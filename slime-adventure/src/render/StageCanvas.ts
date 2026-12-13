@@ -7,7 +7,6 @@ import {
   Graphics,
   Sprite,
   Text,
-  TextStyle,
   Texture,
   TilingSprite,
 } from 'pixi.js';
@@ -154,7 +153,7 @@ export class StageRenderer {
   private screenFlashAlpha = 0;
 
   // Boss 警戒红黑条幅层
-  private bossWarningGroup = new Container();
+  private bossDim = new Graphics();
   private bossWarningTimer = 0;
 
   private vfxTex!: VfxTexturePack;
@@ -209,8 +208,6 @@ export class StageRenderer {
   private cameraZoom = 1;
   private elapsed = 0;
 
-  private bannerText: Text | null = null;
-  private bannerTimer = 0;
 
   constructor(containerEl: HTMLElement, engine: BattleEngine) {
     this.containerEl = containerEl;
@@ -349,8 +346,9 @@ export class StageRenderer {
     this.screenFlashGfx.rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill({ color: 0xfef08a, alpha: 0.25 });
     this.screenFlashGfx.alpha = 0;
 
-    this.bossWarningGroup.visible = false;
-    this.overlayLayer.addChild(this.vignetteGfx, this.screenFlashGfx, this.bossWarningGroup);
+    this.bossDim.rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill({ color: 0x090406, alpha: 0.42 });
+    this.bossDim.visible = false;
+    this.overlayLayer.addChild(this.vignetteGfx, this.screenFlashGfx, this.bossDim);
 
     this.bindEngineEvents();
     this.syncTheme(getStageMeta(this.engine.stageIndex).theme);
@@ -588,8 +586,7 @@ export class StageRenderer {
           this.spawnShockwave(HERO_X, VISUAL_GROUND_Y - 30, 0xc084fc, 95);
         }
       }),
-      this.engine.events.on('randomEncounter', ({ kind, title, targets }) => {
-        this.showBanner(title, kind === 'sky_thunder' ? 0x38bdf8 : 0xfacc15);
+      this.engine.events.on('randomEncounter', ({ kind, targets }) => {
         if (kind === 'sky_thunder' && targets.length > 0) {
           soundFX.playLightning();
           this.spawnChainLightning(targets);
@@ -602,14 +599,11 @@ export class StageRenderer {
           this.triggerScreenFlash(0xfef08a, 0.45);
         }
       }),
-      this.engine.events.on('bossWarning', ({ bossName, stageLabel }) => {
-        this.triggerBossWarningBanner(bossName, stageLabel);
-      }),
-      this.engine.events.on('stageCleared', ({ stageLabel, gemReward }) => {
-        this.showBanner(`通关 ${stageLabel}！获得 +${gemReward} 钻石`, 0x4ade80);
-      }),
-      this.engine.events.on('bossFailed', ({ reason }) => {
-        this.showBanner(reason === 'TIMEOUT' ? '超时！自动刷小怪攒钱变强' : '战败！自动刷小怪攒钱变强', 0xfbbf24);
+      this.engine.events.on('bossWarning', () => {
+        this.bossDim.visible = true;
+        this.bossDim.alpha = 1;
+        this.bossWarningTimer = 1.65;
+        this.cameraZoom = 1.05;
       }),
       this.engine.events.on('statUpgraded', () => {
         soundFX.playUpgrade();
@@ -617,59 +611,6 @@ export class StageRenderer {
     );
   }
 
-  private triggerBossWarningBanner(bossName: string, stageLabel: string): void {
-    this.bossWarningGroup.removeChildren();
-
-    // 暗场聚焦蒙版
-    const dim = new Graphics();
-    dim.rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill({ color: 0x090406, alpha: 0.42 });
-
-    // 红黑警戒斜纹条幅
-    const stripY = 66;
-    const stripH = 68;
-    const band = new Graphics();
-    band.rect(0, stripY, STAGE_WIDTH, stripH).fill({ color: 0x1a0508, alpha: 0.92 });
-    band.rect(0, stripY, STAGE_WIDTH, 5).fill({ color: 0xef4444 });
-    band.rect(0, stripY + stripH - 5, STAGE_WIDTH, 5).fill({ color: 0xef4444 });
-
-    for (let x = -40; x < STAGE_WIDTH + 40; x += 48) {
-      band
-        .poly([x, stripY + 5, x + 20, stripY + 5, x + 6, stripY + stripH - 5, x - 14, stripY + stripH - 5])
-        .fill({ color: 0xdc2626, alpha: 0.28 });
-    }
-
-    const title = new Text({
-      text: `WARNING · BOSS 来袭`,
-      style: new TextStyle({
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: 24,
-        fontWeight: '900',
-        fill: 0xfef08a,
-        stroke: { color: 0x7f1d1d, width: 6 },
-        letterSpacing: 2,
-      }),
-    });
-    title.anchor.set(0.5);
-    title.position.set(STAGE_WIDTH / 2, stripY + 24);
-
-    const sub = new Text({
-      text: `关卡 ${stageLabel} · ${bossName}`,
-      style: new TextStyle({
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: 15,
-        fontWeight: '800',
-        fill: 0xfca5a5,
-      }),
-    });
-    sub.anchor.set(0.5);
-    sub.position.set(STAGE_WIDTH / 2, stripY + 50);
-
-    this.bossWarningGroup.addChild(dim, band, title, sub);
-    this.bossWarningGroup.visible = true;
-    this.bossWarningGroup.alpha = 1;
-    this.bossWarningTimer = 1.65;
-    this.cameraZoom = 1.05;
-  }
 
   private triggerScreenFlash(color: number, alpha: number): void {
     this.screenFlashGfx.clear();
@@ -884,27 +825,6 @@ export class StageRenderer {
     });
   }
 
-  private showBanner(message: string, color: number): void {
-    if (this.bannerText) {
-      this.overlayLayer.removeChild(this.bannerText);
-      this.bannerText.destroy();
-    }
-    this.bannerText = new Text({
-      text: message,
-      style: new TextStyle({
-        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
-        fontSize: 28,
-        fontWeight: '900',
-        fill: color,
-        stroke: { color: 0x1e110a, width: 7 },
-        dropShadow: { color: 0x000000, alpha: 0.65, blur: 8, distance: 4 },
-      }),
-    });
-    this.bannerText.anchor.set(0.5);
-    this.bannerText.position.set(STAGE_WIDTH / 2, 84);
-    this.overlayLayer.addChild(this.bannerText);
-    this.bannerTimer = 1.9;
-  }
 
   private spawnDamageText(x: number, y: number, label: string, isCrit: boolean): void {
     const text = this.pools.acquireDamageText(label, isCrit);
@@ -1186,21 +1106,12 @@ export class StageRenderer {
 
     if (this.bossWarningTimer > 0) {
       this.bossWarningTimer -= dt;
-      this.bossWarningGroup.alpha = Math.min(1, this.bossWarningTimer * 2.5);
+      this.bossDim.alpha = Math.min(1, this.bossWarningTimer * 2.5);
       if (this.bossWarningTimer <= 0) {
-        this.bossWarningGroup.visible = false;
+        this.bossDim.visible = false;
       }
     }
 
-    if (this.bannerText && this.bannerTimer > 0) {
-      this.bannerTimer -= dt;
-      this.bannerText.alpha = Math.min(1, this.bannerTimer * 2);
-      if (this.bannerTimer <= 0) {
-        this.overlayLayer.removeChild(this.bannerText);
-        this.bannerText.destroy();
-        this.bannerText = null;
-      }
-    }
   }
 
   private getMonsterTextureByEntity(m: MonsterEntity): Texture {

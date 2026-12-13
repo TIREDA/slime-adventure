@@ -22,6 +22,9 @@ npm run build
 # 无头数值压测，包含 30 分钟零氪与微氪对比、60 分钟零氪长线模拟
 npx esbuild scripts/sim-balance.ts --bundle --platform=node --format=esm --outfile=scripts/.sim-out.mjs
 node scripts/.sim-out.mjs
+
+# 批量复测，两个参数依次为样本数、起始种子
+node scripts/.sim-out.mjs 100 61
 ```
 
 ## 当前功能（截至 Phase 2）

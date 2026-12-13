@@ -972,7 +972,9 @@ export class BattleEngine {
     const realDt = Math.min(rawDt, 0.1);
     const clampedDt = realDt * this.speedMultiplier;
 
+    const attackActive = this.meta.blessings.atk.remainingSec > 0;
     this.meta.tickBlessings(realDt);
+    if (attackActive && this.meta.blessings.atk.remainingSec === 0) this.recomputeStats();
 
     if (this.rageTimer > 0) this.rageTimer = Math.max(0, this.rageTimer - clampedDt);
     if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - clampedDt);
