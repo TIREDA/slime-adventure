@@ -27,6 +27,7 @@ import {
 import { collectionArt } from './collectionArt';
 import { SummonStageOverlay } from './SummonStageOverlay';
 import { generateSummonReportCard } from './SummonReportCard';
+import { LoadoutBar } from './LoadoutBar';
 
 function formatPercent(val: number): string {
   const pct = val * 100;
@@ -151,6 +152,7 @@ export function EquipAndSkillPanel({ engine, onMutate }: PanelProps) {
 
   return (
     <div className="subpanel-wrap">
+      <LoadoutBar engine={engine} onMutate={onMutate} />
       <div className="panel-toolbar">
         <div className="subtab-pills">
           <button

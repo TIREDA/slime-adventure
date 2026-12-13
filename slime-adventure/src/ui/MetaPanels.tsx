@@ -4,9 +4,9 @@ import { BattleEngine, DungeonResultModalInfo } from '../core/BattleEngine';
 import { getFeatureRule, isFeatureUnlocked } from '../core/UnlockSystem';
 import { RARITY_MAP } from '../data/catalog';
 import { BLESSING_CATALOG, DUNGEON_CATALOG } from '../data/dungeons';
-import { SlimeMiniIcon } from './GameIcons';
 import { FRAGMENTS_REQUIRED, SKILL_EFFECTS, SLIME_CATALOG, getSlimeAttack, getSlimeUpgradeCrystalCost } from '../data/slimes';
 import { MiningAndResearchPanel, RelicPanel, TraitsPanel, VillagePanel } from './EndgamePanels';
+import { LoadoutBar } from './LoadoutBar';
 import { collectionArt } from './collectionArt';
 import {
   EVENT_SHOP_CATALOG,
@@ -59,6 +59,7 @@ export function SlimeRosterPanel({ engine, onMutate }: MetaPanelProps) {
 
   return (
     <div className="subpanel-wrap">
+      <LoadoutBar engine={engine} onMutate={onMutate} />
       <div className="panel-toolbar">
         <div className="subtab-pills">
           <button
@@ -141,12 +142,12 @@ export function SlimeRosterPanel({ engine, onMutate }: MetaPanelProps) {
               return (
                 <div key={def.id} className={`slime-card ${isActive ? 'active' : ''} ${st.unlocked ? '' : 'locked'}`}>
                   <div className="slime-avatar" style={{ borderColor: def.rarityColor }}>
-                    {['emerald', 'flame', 'frost', 'thunder', 'shadow'].includes(def.id) ? <img
+                    <img
                       src={`/assets/icons/slime-${def.id}.png`}
                       alt={def.name}
                       className="slime-avatar-img"
                       draggable={false}
-                    /> : <><SlimeMiniIcon id={def.id} size={38} /><b aria-hidden="true">{def.icon}</b></>}
+                    />
                     <em style={{ background: def.rarityColor }}>{def.rarityName}</em>
                   </div>
 
@@ -330,11 +331,7 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
               return (
                 <div key={d.id} className="dungeon-card">
                   <div className="dungeon-icon" style={{ background: d.accentColor }}>
-                    {d.id === 'rune_secret' || d.id === 'pet_paradise' ? (
-                      <span style={{ fontSize: 22 }}>{d.icon}</span>
-                    ) : (
-                      <img src={`/assets/icons/dungeon-${d.id}.png`} alt="" width={42} />
-                    )}
+                    <img src={`/assets/icons/dungeon-${d.id}.png`} alt="" width={42} />
                   </div>
 
                   <div className="dungeon-info">

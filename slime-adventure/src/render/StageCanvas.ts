@@ -134,6 +134,7 @@ export class StageRenderer {
   private engine: BattleEngine;
   private containerEl: HTMLElement;
   private destroyed = false;
+  private powerSave = false;
   private unsubscribers: Array<() => void> = [];
 
   // 镜头根容器（支持中心缩放推拉 + 震屏）
@@ -343,6 +344,11 @@ export class StageRenderer {
 
     this.app.ticker.add((ticker) => {
       const rawDt = Math.min(ticker.deltaMS / 1000, 0.08);
+      if (this.powerSave) {
+        this.hitstopTimer = 0;
+        this.engine.tick(rawDt);
+        return;
+      }
       if (this.hitstopTimer > 0) {
         // 命中微顿帧：逻辑暂停极短瞬间，镜头与闪光继续微动，大幅放大打击力道
         this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
@@ -352,6 +358,16 @@ export class StageRenderer {
       this.engine.tick(rawDt);
       this.renderFrame(rawDt);
     });
+  }
+
+  public setPowerSave(enabled: boolean): void {
+    this.powerSave = enabled;
+    if (this.destroyed) return;
+    try {
+      this.app.ticker.maxFPS = enabled ? 12 : 0;
+    } catch {
+      // ignore if app not initialized yet
+    }
   }
 
   public destroy(): void {

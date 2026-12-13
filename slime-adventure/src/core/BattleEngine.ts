@@ -1,3 +1,24 @@
+import {
+  AchievementChainView,
+  AchievementSaveData,
+  AchievementSummaryView,
+  AchievementSystem,
+  DerivedMetrics,
+  HonorRankView,
+  NewlyUnlockedAchievement,
+  SingleAchievementView,
+  TitleView,
+  formatRewardSummary,
+  isRewardEmpty,
+} from './AchievementSystem';
+import { AchievementReward } from '../data/achievements';
+import {
+  BattleAnalytics,
+  BattleAnalyticsSnapshot,
+  DamageBucket,
+  MultiplierDiagnosticItem,
+  diagnoseMultipliers,
+} from './BattleAnalytics';
 import { BigNumber } from './BigNumber';
 import {
   CollectionSystem,
@@ -8,11 +29,12 @@ import {
   getScaledBonus,
   resolveAnimationTier,
 } from './CollectionSystem';
-import { EndgameSystem, TRAIT_PRESET2_UNLOCK_GEMS } from './EndgameSystem';
+import { EndgameSystem, RELIC_CATALOG, RelicSlotId, TRAIT_PRESET2_UNLOCK_GEMS, getRelicEvolutionMeta } from './EndgameSystem';
 import { EventBus } from './EventBus';
 import {
   BuyMode,
   ComputedStats,
+  STAT_DEFINITIONS,
   StatKey,
   StatLevels,
   calculatePurchasePlan,
@@ -20,6 +42,7 @@ import {
   createInitialStatLevels,
   isStatUnlocked,
 } from './GrowthSystem';
+import { BuildLoadout, LoadoutSystem } from './LoadoutSystem';
 import { MetaProgressSystem } from './MetaProgressSystem';
 import { ActiveQuestView, QuestSystem } from './QuestSystem';
 import {
@@ -36,11 +59,15 @@ import {
   parseSaveData,
 } from './SaveProtocol';
 import {
+  ALL_EQUIPS,
   COMPANION_CATALOG,
   CompanionId,
   CompanionPersonalityId,
+  MAX_COMPANION_SLOTS,
+  MAX_SKILL_SLOTS,
   PoolType,
   ProjectileTemplate,
+  RARITY_MAP,
   SKILL_CATALOG,
   SkillId,
   WEAPON_CATALOG,
@@ -64,7 +91,12 @@ import { BOSS_TIME_LIMIT_SEC, WAVES_PER_STAGE, getMonsterStats, getStageMeta } f
 export type BattlePhase = 'MARCHING' | 'FIGHTING' | 'BOSS_FIGHT' | 'DUNGEON_FIGHT';
 export type { CompanionId, DungeonId, SkillId, SlimeId };
 export type {
+  AchievementChainView,
+  AchievementSaveData,
+  AchievementSummaryView,
   AnySaveData,
+  HonorRankView,
+  NewlyUnlockedAchievement,
   OfflineRewardInfo,
   SaveDataV1,
   SaveDataV2,
@@ -73,7 +105,9 @@ export type {
   SaveDataV5,
   SaveDataV6,
   ShopSaveData,
+  SingleAchievementView,
   SummonMetaSaveData,
+  TitleView,
 };
 
 export interface SixMultiplierBreakdown {
@@ -253,6 +287,9 @@ export interface BattleEvents {
   featureUnlocked: {
     features: FeatureUnlockRule[];
   };
+  achievementUnlocked: {
+    items: NewlyUnlockedAchievement[];
+  };
   summonCompleted: SummonBatchSummary;
   [key: string]: unknown;
 }
@@ -281,8 +318,10 @@ export interface BattleSnapshot {
   statLevels: StatLevels;
   speedMultiplier: 1 | 2;
   autoSkill: boolean;
+  autoRetryBoss: boolean;
   skills: ActiveSkillRuntime[];
   quest: ActiveQuestView;
+  achievementSummary: AchievementSummaryView;
   pendingOfflineReward: OfflineRewardInfo | null;
   activeDungeon: { id: DungeonId; name: string; level: number; wave: number; totalWaves: number; timer: number; timeLimit: number } | null;
   lastDungeonResult: DungeonResultModalInfo | null;
@@ -312,6 +351,9 @@ export class BattleEngine {
   public readonly shop: ShopSystem;
   public readonly summon: SummonSystem;
   public readonly eventScheduler: EventScheduler;
+  public readonly achievements: AchievementSystem;
+  public readonly analytics: BattleAnalytics = new BattleAnalytics();
+  public readonly loadouts: LoadoutSystem;
 
   public stageIndex = 1;
   public maxStageReached = 1;
@@ -321,6 +363,8 @@ export class BattleEngine {
   public bossTimer = BOSS_TIME_LIMIT_SEC;
   public speedMultiplier: 1 | 2 = 1;
   public autoSkill = true;
+  public autoRetryBoss = false;
+  private autoRetryTimer = 0;
   public rageTimer = 0;
   public feverTimer = 0;
   private wavesSinceEncounter = 0;
@@ -382,6 +426,9 @@ export class BattleEngine {
       this.shop = new ShopSystem(parsed.shop);
       this.summon = new SummonSystem(parsed.summon);
       this.eventScheduler = new EventScheduler(parsed.events);
+      this.achievements = new AchievementSystem(parsed.achievements);
+      this.loadouts = new LoadoutSystem(parsed.loadouts);
+      this.autoRetryBoss = Boolean(parsed.idleOptions?.autoRetryBoss);
       this.pendingOfflineReward = parsed.offlineReward;
     } else {
       this.collection = new CollectionSystem(null);
@@ -391,6 +438,8 @@ export class BattleEngine {
       this.shop = new ShopSystem(null);
       this.summon = new SummonSystem(null);
       this.eventScheduler = new EventScheduler(null);
+      this.achievements = new AchievementSystem(null);
+      this.loadouts = new LoadoutSystem(null);
     }
 
     this.eventScheduler.syncClock();
@@ -403,6 +452,21 @@ export class BattleEngine {
     this.stats = this.calculateFinalStats();
     this.heroHp = this.stats.maxHp;
     this.syncEquippedLoadout();
+    // 监听遗物/元素连携触发以累计成就计数（免侵入全部触发点）
+    this.events.on('relicProc', () => {
+      this.achievements.increment('synergyProcs', 1);
+    });
+    this.events.on('bossWarning', ({ bossName }) => {
+      this.analytics.startBossFight(bossName);
+    });
+    this.events.on('stageCleared', () => {
+      this.analytics.finishBossFight();
+    });
+    this.events.on('bossFailed', () => {
+      this.analytics.finishBossFight();
+    });
+    // 老存档静默追溯点亮已达成成就，不弹刷屏提示
+    this.syncAchievements(true);
     this.startMarch(false);
   }
 
@@ -423,7 +487,146 @@ export class BattleEngine {
       shop: this.shop.exportSave(),
       summon: this.summon.exportSave(),
       events: this.eventScheduler.exportSave(),
+      achievements: this.achievements.exportSave(),
+      loadouts: this.loadouts.exportSave(),
+      idleOptions: { autoRetryBoss: this.autoRetryBoss },
     };
+  }
+
+  public toggleAutoRetryBoss(): boolean {
+    this.autoRetryBoss = !this.autoRetryBoss;
+    this.autoRetryTimer = 0;
+    return this.autoRetryBoss;
+  }
+
+  public getAnalyticsReport(): {
+    analytics: BattleAnalyticsSnapshot;
+    diagnosis: { items: MultiplierDiagnosticItem[]; weakest: MultiplierDiagnosticItem };
+  } {
+    const breakdown = this.getMultiplierBreakdown();
+    return {
+      analytics: this.analytics.getSnapshot(),
+      diagnosis: diagnoseMultipliers({
+        ...breakdown,
+        maxStageReached: this.maxStageReached,
+      }),
+    };
+  }
+
+  public saveBuildLoadout(index: 0 | 1 | 2, name?: string): { ok: boolean; msg: string; loadout?: BuildLoadout } {
+    if (!this.loadouts.isSlotUnlocked(index, this.maxStageReached)) {
+      return { ok: false, msg: this.loadouts.getUnlockHint(index) };
+    }
+    const loadout = this.loadouts.saveSlot(
+      index,
+      {
+        weaponId: this.collection.equippedWeaponId,
+        armorId: this.collection.equippedArmorId,
+        skillIds: [...this.collection.equippedSkills],
+        companionIds: [...this.collection.equippedCompanions],
+        activeSlimeId: this.meta.activeSlimeId,
+        assists: [this.meta.assists[0], this.meta.assists[1]],
+        relicIds: { ...this.endgame.equippedRelics },
+        traitPresetIndex: this.endgame.activeTraitPreset,
+      },
+      name
+    );
+    return { ok: true, msg: `已保存当前配装至「${loadout.name}」`, loadout };
+  }
+
+  public applyBuildLoadout(index: 0 | 1 | 2): { ok: boolean; msg: string } {
+    if (!this.loadouts.isSlotUnlocked(index, this.maxStageReached)) {
+      return { ok: false, msg: this.loadouts.getUnlockHint(index) };
+    }
+    const preset = this.loadouts.slots[index];
+    if (!preset) {
+      return { ok: false, msg: '该方案尚未保存配装，请先点击「保存」' };
+    }
+
+    // 1. 武器与防具（仅装配已拥有且类型匹配的项）
+    if (preset.weaponId) {
+      const def = ALL_EQUIPS.find((e) => e.id === preset.weaponId && e.category === 'weapon');
+      if (def && this.collection.getItemState(def.id).unlocked) {
+        this.collection.equippedWeaponId = def.id;
+      }
+    }
+    if (preset.armorId) {
+      const def = ALL_EQUIPS.find((e) => e.id === preset.armorId && e.category === 'armor');
+      if (def && this.collection.getItemState(def.id).unlocked) {
+        this.collection.equippedArmorId = def.id;
+      }
+    }
+
+    // 2. 技能与同伴（去重、限槽位、仅装配已解锁项）
+    const validSkills: SkillId[] = [];
+    for (const id of preset.skillIds) {
+      if (
+        validSkills.length < MAX_SKILL_SLOTS &&
+        !validSkills.includes(id) &&
+        SKILL_CATALOG.some((s) => s.id === id) &&
+        this.collection.getItemState(id).unlocked
+      ) {
+        validSkills.push(id);
+      }
+    }
+    if (validSkills.length > 0) {
+      this.collection.equippedSkills = validSkills;
+    }
+
+    const validComps: CompanionId[] = [];
+    for (const id of preset.companionIds) {
+      if (
+        validComps.length < MAX_COMPANION_SLOTS &&
+        !validComps.includes(id) &&
+        COMPANION_CATALOG.some((c) => c.id === id) &&
+        this.collection.getItemState(id).unlocked
+      ) {
+        validComps.push(id);
+      }
+    }
+    this.collection.equippedCompanions = validComps;
+
+    // 3. 主战与助战史莱姆
+    if (this.meta.slimes[preset.activeSlimeId]?.unlocked) {
+      this.meta.activeSlimeId = preset.activeSlimeId;
+    }
+    const nextAssists: [SlimeId | null, SlimeId | null] = [null, null];
+    for (const slot of [0, 1] as const) {
+      const aid = preset.assists[slot];
+      if (
+        aid &&
+        this.canAssist(slot) &&
+        this.meta.slimes[aid]?.unlocked &&
+        aid !== this.meta.activeSlimeId &&
+        !nextAssists.includes(aid)
+      ) {
+        nextAssists[slot] = aid;
+      }
+    }
+    this.meta.assists = nextAssists;
+
+    // 4. 遗物（仅装配已拥有且槽位匹配的遗物）
+    const nextRelics: Partial<Record<RelicSlotId, string>> = {};
+    for (const [slotKey, relicId] of Object.entries(preset.relicIds)) {
+      if (!relicId) continue;
+      const def = RELIC_CATALOG.find((r) => r.id === relicId && r.slot === slotKey);
+      if (def && (this.endgame.relicLevels[relicId] ?? 0) > 0) {
+        nextRelics[def.slot] = relicId;
+      }
+    }
+    this.endgame.equippedRelics = nextRelics;
+
+    // 5. 特性预设
+    if (preset.traitPresetIndex === 1 && this.endgame.isTraitPreset2Unlocked(this.maxStageReached)) {
+      this.endgame.activeTraitPreset = 1;
+    } else {
+      this.endgame.activeTraitPreset = 0;
+    }
+
+    this.loadouts.activeIndex = index;
+    this.recomputeStats(false);
+    this.syncEquippedLoadout();
+    return { ok: true, msg: `已切换至「${preset.name}」` };
   }
 
   private applyShopRewards(rewards: ShopReward[]): string[] {
@@ -573,6 +776,7 @@ export class BattleEngine {
     const res = this.endgame.rerollTraits(forceConfirm);
     if (res.ok) {
       this.eventScheduler.recordWeeklyProgress('forge_reroll', 1);
+      this.achievements.increment('traitRerolls', 1);
       this.recomputeStats();
     }
     return res;
@@ -608,7 +812,10 @@ export class BattleEngine {
     lockedIndices: number[] = []
   ): { ok: boolean; msg: string; cost: number } {
     const res = this.collection.reforgeEquipAffixes(itemId, lockedIndices);
-    if (res.ok) this.recomputeStats();
+    if (res.ok) {
+      this.achievements.increment('reforgeCount', 1);
+      this.recomputeStats();
+    }
     return res;
   }
 
@@ -629,6 +836,7 @@ export class BattleEngine {
     this.meta.forks += res.forks;
     this.eventScheduler.recordWeeklyProgress('mine_gold_rush', 1);
     if (this.grantLegionRewards()) this.recomputeStats();
+    this.syncAchievements();
     return { ok: true, msg: res.msg };
   }
 
@@ -701,6 +909,7 @@ export class BattleEngine {
       };
     }
     this.eventScheduler.towerFloor += 1;
+    this.syncAchievements();
     let gemsGain = 40 + Math.floor(floor / 5) * 8;
     let oreGain = 8 + Math.floor(floor / 10) * 4;
     let shardsGain = 0;
@@ -777,6 +986,8 @@ export class BattleEngine {
     this.collection.reforgeStones += res.reforgeGained;
     this.endgame.traitPoints += res.traitGained;
     this.meta.forks += res.forksGained;
+    this.achievements.increment('eventActions', 1);
+    this.syncAchievements();
     return {
       ok: true,
       msg: `掷出 ${res.roll} 点 → ${res.tile.label}${res.passedStart ? '（绕圈+30代币）' : ''}，代币+${res.tokensGained}`,
@@ -788,6 +999,8 @@ export class BattleEngine {
     if (!res.ok || !res.tile) return { ok: false, msg: '活动行动点不足（扫荡副本或跨天可获赠）' };
     this.gems += res.gemsGained;
     this.collection.reforgeStones += res.reforgeGained;
+    this.achievements.increment('eventActions', 1);
+    this.syncAchievements();
     return {
       ok: true,
       msg: `翻开「${res.tile.label}」${res.boardCleared ? '（整盘刷新 +25 代币！）' : ''}，代币+${res.tokensGained}`,
@@ -799,6 +1012,8 @@ export class BattleEngine {
     if (!res.ok) return { ok: false, msg: '活动行动点不足（扫荡副本或跨天可获赠）' };
     this.gems += res.gemsGained;
     this.meta.forks += res.forksGained;
+    this.achievements.increment('eventActions', 1);
+    this.syncAchievements();
     return {
       ok: true,
       msg: `${res.isCrit ? '💥 黄金大爆！' : '讨伐黄金哥布林！'}代币+${res.tokensGained}，钻石+${res.gemsGained}，叉子+${res.forksGained}`,
@@ -810,6 +1025,8 @@ export class BattleEngine {
     if (!res.ok) return { ok: false, msg: '活动行动点不足（扫荡副本或跨天可获赠）' };
     this.gems += res.gemsGained;
     this.endgame.traitPoints += res.traitGained;
+    this.achievements.increment('eventActions', 1);
+    this.syncAchievements();
     return {
       ok: true,
       msg: `${res.resonance ? '✨ 龙焰共鸣！' : '注入龙焰！'}${
@@ -982,6 +1199,12 @@ export class BattleEngine {
     });
     this.quests.record('GACHA_PULL', pulls);
     this.eventScheduler.recordWeeklyProgress('summon_carnival', pulls);
+    this.achievements.increment('gachaPulls', pulls);
+    const ancientHits = items.filter((i) => Boolean(i.isAncient)).length;
+    if (ancientHits > 0) this.achievements.increment('ancientCount', ancientHits);
+    const highRarityHits = items.filter((i) => RARITY_MAP[i.rarity].order >= RARITY_MAP.legendary.order).length;
+    if (pulls >= 11 && highRarityHits >= 2) this.achievements.increment('doubleGoldPulls', 1);
+    if (items.some((i) => Boolean(i.isFakeout))) this.achievements.increment('fakeoutCount', 1);
     this.recomputeStats();
     this.syncEquippedLoadout();
 
@@ -1036,6 +1259,7 @@ export class BattleEngine {
     const summary = this.collection.enhanceAll(pool);
     if (summary.upgradedLevels > 0 || summary.mergedCount > 0) {
       this.quests.record('ENHANCE_ANY', 1);
+      this.achievements.increment('enhanceActions', 1);
       this.recomputeStats();
       this.syncEquippedLoadout();
     }
@@ -1057,12 +1281,14 @@ export class BattleEngine {
   public toggleSkillEquip(id: SkillId): boolean {
     if (!this.collection.toggleEquipSkill(id)) return false;
     this.syncEquippedLoadout();
+    this.syncAchievements();
     return true;
   }
 
   public toggleCompanionEquip(id: CompanionId): boolean {
     if (!this.collection.toggleEquipCompanion(id)) return false;
     this.syncEquippedLoadout();
+    this.syncAchievements();
     return true;
   }
 
@@ -1074,9 +1300,189 @@ export class BattleEngine {
     this.autoSkill = !this.autoSkill;
   }
 
+  // ===== 长期成就与荣誉段位系统接口 =====
+  public getCombatPower(): BigNumber {
+    return this.stats.atk
+      .mul((1 + this.stats.critRate * (this.stats.critDmg - 1)) * this.stats.aspd * 10)
+      .add(this.stats.maxHp.mul(0.25))
+      .floor();
+  }
+
+  public collectAchievementMetrics(): DerivedMetrics {
+    let totalBaseStatLevel = 0;
+    let totalAdvStatLevel = 0;
+    for (const def of STAT_DEFINITIONS) {
+      const lv = this.statLevels[def.key] ?? 0;
+      if (def.tier === 'basic') totalBaseStatLevel += lv;
+      else totalAdvStatLevel += lv;
+    }
+
+    let catalogUnlocked = 0;
+    let maxItemLevel = 0;
+    for (const st of Object.values(this.collection.items)) {
+      if (st.unlocked) {
+        catalogUnlocked += 1;
+        if (st.level > maxItemLevel) maxItemLevel = st.level;
+      }
+    }
+
+    let slimeUnlocked = 0;
+    let slimeTotalLevel = 0;
+    let slimeBreakthroughs = 0;
+    for (const st of Object.values(this.meta.slimes)) {
+      if (st.unlocked) {
+        slimeUnlocked += 1;
+        slimeTotalLevel += st.level;
+        slimeBreakthroughs += Math.floor(st.level / 20);
+      }
+    }
+
+    const maxPoolLevel = Math.max(
+      this.collection.pools.equip.level,
+      this.collection.pools.skill.level,
+      this.collection.pools.companion.level
+    );
+
+    let relicUnlocked = 0;
+    let relicMythicCount = 0;
+    for (const def of RELIC_CATALOG) {
+      const lv = this.endgame.relicLevels[def.id] ?? 0;
+      if (lv > 0) {
+        relicUnlocked += 1;
+        if (getRelicEvolutionMeta(def, lv).grade === 'mythic') {
+          relicMythicCount += 1;
+        }
+      }
+    }
+
+    let researchTotalLevel = 0;
+    for (const lv of Object.values(this.endgame.researchLevels)) researchTotalLevel += lv || 0;
+
+    let villageTotalLevel = 0;
+    for (const lv of Object.values(this.endgame.villageLevels)) villageTotalLevel += lv || 0;
+
+    let sssTraitCount = 0;
+    for (const slot of this.endgame.traits) {
+      if (slot.grade === 'SSS') sssTraitCount += 1;
+    }
+    const synergyCounts = this.endgame.getTraitSynergyCounts();
+    const maxTraitSynergy = Math.max(0, ...Object.values(synergyCounts));
+
+    const activeAssistCount = this.meta.assists.filter((id) => id !== null).length;
+    const fullLoadout =
+      this.collection.equippedSkills.length >= MAX_SKILL_SLOTS &&
+      this.collection.equippedCompanions.length >= MAX_COMPANION_SLOTS
+        ? 1
+        : 0;
+
+    return {
+      maxStage: this.maxStageReached,
+      totalBaseStatLevel,
+      totalAdvStatLevel,
+      catalogUnlocked,
+      slimeUnlocked,
+      slimeTotalLevel,
+      slimeBreakthroughs,
+      maxItemLevel,
+      maxPoolLevel,
+      relicUnlocked,
+      relicMythicCount,
+      mineDepth: this.endgame.mineDepth,
+      towerFloor: Math.max(0, this.eventScheduler.towerFloor - 1),
+      researchTotalLevel,
+      villageTotalLevel,
+      sssTraitCount,
+      maxTraitSynergy,
+      activeAssistCount,
+      fullLoadout,
+      currentCombatPower: this.getCombatPower(),
+    };
+  }
+
+  public syncAchievements(silent = false): NewlyUnlockedAchievement[] {
+    const newly = this.achievements.syncMetrics(this.collectAchievementMetrics(), silent);
+    if (!silent && newly.length > 0) {
+      this.events.emit('achievementUnlocked', { items: newly });
+    }
+    return newly;
+  }
+
+  private applyAchievementReward(reward: AchievementReward): string[] {
+    if (reward.gems) this.gems += reward.gems;
+    if (reward.crystals) this.meta.crystals += reward.crystals;
+    if (reward.forks) this.meta.forks += reward.forks;
+    if (reward.traitPoints) this.endgame.traitPoints += reward.traitPoints;
+    if (reward.reforgeStones) this.collection.reforgeStones += reward.reforgeStones;
+    if (reward.equipTickets) this.summon.tickets.equip += reward.equipTickets;
+    if (reward.skillTickets) this.summon.tickets.skill += reward.skillTickets;
+    if (reward.companionTickets) this.summon.tickets.companion += reward.companionTickets;
+    return formatRewardSummary(reward);
+  }
+
+  public claimAchievementChain(chainId: string): { ok: boolean; msg: string } {
+    this.syncAchievements(true);
+    const reward = this.achievements.claimChain(chainId);
+    if (!reward) return { ok: false, msg: '该成就当前阶段尚未达成或已领取' };
+    const parts = this.applyAchievementReward(reward);
+    return { ok: true, msg: parts.length > 0 ? `领取成功：${parts.join('、')}` : '已领取成就点数' };
+  }
+
+  public claimSingleAchievement(singleId: string): { ok: boolean; msg: string } {
+    this.syncAchievements(true);
+    const reward = this.achievements.claimSingle(singleId);
+    if (!reward) return { ok: false, msg: '该成就尚未达成或已领取' };
+    const parts = this.applyAchievementReward(reward);
+    return { ok: true, msg: parts.length > 0 ? `领取成功：${parts.join('、')}` : '已领取成就点数' };
+  }
+
+  public claimHonorRank(rank: number): { ok: boolean; msg: string } {
+    const reward = this.achievements.claimRank(rank);
+    if (!reward) return { ok: false, msg: '尚未达到该荣誉段位或已领取晋升大礼' };
+    const parts = this.applyAchievementReward(reward);
+    return { ok: true, msg: parts.length > 0 ? `晋升大礼已领：${parts.join('、')}` : '已领取段位晋升礼' };
+  }
+
+  public claimAllAchievements(): { ok: boolean; count: number; msg: string } {
+    this.syncAchievements(true);
+    const { reward, claimedCount } = this.achievements.claimAll();
+    if (claimedCount <= 0) return { ok: false, count: 0, msg: '当前没有可领取的成就或段位奖励' };
+    const parts = isRewardEmpty(reward) ? [] : this.applyAchievementReward(reward);
+    return {
+      ok: true,
+      count: claimedCount,
+      msg: parts.length > 0 ? `一键领取 ${claimedCount} 项：${parts.join('、')}` : `一键领取 ${claimedCount} 项成就`,
+    };
+  }
+
+  public equipTitle(titleId: string | null): { ok: boolean; msg: string } {
+    const ok = this.achievements.equipTitle(titleId);
+    if (!ok) return { ok: false, msg: '该荣誉称号尚未解锁' };
+    const equipped = this.achievements.getEquippedTitle();
+    return { ok: true, msg: equipped ? `已佩戴称号【${equipped.name}】` : '已卸下当前称号' };
+  }
+
+  public getAchievementViews(): {
+    summary: AchievementSummaryView;
+    chains: AchievementChainView[];
+    singles: SingleAchievementView[];
+    ranks: HonorRankView[];
+    titles: TitleView[];
+  } {
+    const derived = this.collectAchievementMetrics();
+    this.achievements.syncMetrics(derived, true);
+    return {
+      summary: this.achievements.getSummary(),
+      chains: this.achievements.getChainViews(derived),
+      singles: this.achievements.getSingleViews(derived),
+      ranks: this.achievements.getRankViews(),
+      titles: this.achievements.getTitleViews(),
+    };
+  }
+
   public challengeBoss(): void {
     if (this.phase === 'BOSS_FIGHT' || this.activeDungeon) return;
     this.isLooping = false;
+    this.autoRetryTimer = 0;
     this.waveIndex = WAVES_PER_STAGE;
     this.monsters = [];
     this.projectiles = [];
@@ -1280,12 +1686,25 @@ export class BattleEngine {
       newLevel: this.statLevels[key],
       levelsGained: plan.levelsToBuy,
     });
+    if (this.autoRetryBoss && this.isLooping && !this.activeDungeon) {
+      this.challengeBoss();
+    }
     return true;
   }
 
   public tick(rawDt: number): void {
     const realDt = Math.min(rawDt, 0.1);
     const clampedDt = realDt * this.speedMultiplier;
+    this.analytics.advance(realDt);
+    if (this.autoRetryBoss && this.isLooping && !this.activeDungeon) {
+      this.autoRetryTimer += realDt;
+      if (this.autoRetryTimer >= 60) {
+        this.autoRetryTimer = 0;
+        this.challengeBoss();
+      }
+    } else {
+      this.autoRetryTimer = 0;
+    }
 
     const attackActive = this.meta.blessings.atk.remainingSec > 0;
     this.meta.tickBlessings(realDt);
@@ -1476,8 +1895,10 @@ export class BattleEngine {
       statLevels: { ...this.statLevels },
       speedMultiplier: this.speedMultiplier,
       autoSkill: this.autoSkill,
+      autoRetryBoss: this.autoRetryBoss,
       skills: this.activeSkills.map((s) => ({ ...s })),
       quest: this.quests.getCurrentQuest(this.stageIndex),
+      achievementSummary: this.achievements.getSummary(),
       pendingOfflineReward: this.pendingOfflineReward,
       activeDungeon: this.activeDungeon
         ? {
@@ -1518,6 +1939,7 @@ export class BattleEngine {
       (1 + (st.level - 1) * 0.08) *
       (1 + end.ultDmgAdd) *
       (doubleUlt ? 2 : 1);
+    this.achievements.increment('slimeUltCasts', 1);
     this.events.emit('slimeUltimate', {
       assistSlot,
       slimeId: slimeDef.id,
@@ -1663,6 +2085,7 @@ export class BattleEngine {
     let bonusPulls: GachaPullResult[] = [];
 
     if (victory) {
+      this.achievements.increment('dungeonClears', 1);
       this.eventScheduler.diceCount += 1; // 通关/扫荡日常副本固定送 1 枚星界骰子
       const member = id === 'boss_rush' ? 'bat' : id === 'village_raid' ? 'priest' : null;
       if (member && !this.meta.slimes[member].unlocked) {
@@ -1790,6 +2213,7 @@ export class BattleEngine {
     } else {
       this.heroHp = this.heroHp.min(this.stats.maxHp);
     }
+    this.syncAchievements();
   }
 
   private syncEquippedLoadout(): void {
@@ -2060,6 +2484,15 @@ export class BattleEngine {
     target.hp = target.hp.sub(finalDmg).max(BigNumber.ZERO);
     target.hitFlashTimer = 0.095;
     target.knockbackOffset = isCrit ? 14 : 7;
+    const damageBucket: DamageBucket =
+      source === 'hero'
+        ? 'hero'
+        : source === 'slime_ult'
+          ? 'slime_ult'
+          : isSkillSource
+            ? 'skill'
+            : 'companion';
+    this.analytics.recordDamage(damageBucket, finalDmg);
 
     // 遗物流派机制⑤：元素共鸣流（装备魔典槽遗物，毒与冰霜减速叠加时引爆额外最大生命百分比伤害）
     if (
@@ -2073,7 +2506,9 @@ export class BattleEngine {
       const pctCap = target.isBoss ? 0.02 : 0.06;
       const resDmg = target.maxHp.mul(pctCap).max(this.stats.atk.mul(1.8)).floor().max(1);
       target.hp = target.hp.sub(resDmg).max(BigNumber.ZERO);
-      this.events.emit('damageDealt', {
+      this.analytics.recordDamage('relic', resDmg);
+      this.achievements.recordSingleHit(finalDmg);
+    this.events.emit('damageDealt', {
         targetId: target.id,
         x: target.x,
         y: target.y - (target.isBoss ? 104 : 70),
@@ -2099,7 +2534,8 @@ export class BattleEngine {
       target.executedByChalice = true;
       const execDmg = this.stats.atk.mul(4.5 * (1 + this.stats.advanced.bossDmgBonus)).floor().max(1);
       target.hp = target.hp.sub(execDmg).max(BigNumber.ZERO);
-      this.events.emit('damageDealt', {
+      this.achievements.recordSingleHit(finalDmg);
+    this.events.emit('damageDealt', {
         targetId: target.id,
         x: target.x,
         y: target.y - 110,
@@ -2118,6 +2554,7 @@ export class BattleEngine {
       this.activeDungeon.damageDealtTotal = this.activeDungeon.damageDealtTotal.add(finalDmg);
     }
 
+    this.achievements.recordSingleHit(finalDmg);
     this.events.emit('damageDealt', {
       targetId: target.id,
       x: target.x,
@@ -2155,6 +2592,13 @@ export class BattleEngine {
           }
         }
         this.quests.record('KILL_MONSTERS', 1);
+        this.achievements.increment('kills', 1);
+        if (target.isBoss) {
+          this.achievements.increment('bossKills', 1);
+          if (this.phase === 'BOSS_FIGHT' && this.bossTimer <= 3) {
+            this.achievements.increment('clutchBossKills', 1);
+          }
+        }
       }
       this.events.emit('monsterKilled', {
         id: target.id,
@@ -2241,6 +2685,7 @@ export class BattleEngine {
       if (newlyUnlocked.length > 0) {
         this.events.emit('featureUnlocked', { features: newlyUnlocked });
       }
+      this.syncAchievements();
       this.startMarch(false);
       return;
     }

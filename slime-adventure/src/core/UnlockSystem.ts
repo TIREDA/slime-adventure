@@ -1,6 +1,7 @@
 export type FeatureId =
   | 'gacha'
   | 'shop'
+  | 'achievements'
   | 'dungeons'
   | 'relics'
   | 'advancedGrowth'
@@ -31,6 +32,13 @@ export const FEATURE_UNLOCK_RULES: Record<FeatureId, FeatureUnlockRule> = {
     requiredStage: 5,
     requiredLabel: '1-5',
     hint: '到达 1-5 解锁【冒险商城】',
+  },
+  achievements: {
+    id: 'achievements',
+    name: '成就殿堂',
+    requiredStage: 5,
+    requiredLabel: '1-5',
+    hint: '到达 1-5 解锁【成就殿堂】',
   },
   dungeons: {
     id: 'dungeons',

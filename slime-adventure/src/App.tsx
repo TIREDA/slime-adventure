@@ -37,7 +37,10 @@ import {
   OfflineRewardModal,
 } from './ui/CollectionPanels';
 import { DungeonPanel, DungeonResultModal, SlimeRosterPanel } from './ui/MetaPanels';
+import { AchievementModal, AchievementModalTab } from './ui/AchievementModal';
+import { BattleAnalyticsModal } from './ui/BattleAnalyticsModal';
 import { ShopModal } from './ui/ShopModal';
+import { BigNumber } from './core/BigNumber';
 
 const SAVE_STORAGE_KEY = 'slime_adventure_save_v1';
 
@@ -122,6 +125,7 @@ export function App() {
   }
 
   const stageHostRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<StageRenderer | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const holdIntervalRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -134,6 +138,10 @@ export function App() {
   const [bgmOn, setBgmOn] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [achievementModalTab, setAchievementModalTab] = useState<AchievementModalTab | null>(null);
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [powerSave, setPowerSave] = useState(false);
+  const [powerSaveStart, setPowerSaveStart] = useState<{ at: number; gold: BigNumber } | null>(null);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveCodeInput, setSaveCodeInput] = useState('');
   const [battleNotice, setBattleNotice] = useState<string | null>(null);
@@ -188,12 +196,18 @@ export function App() {
     if (!host || !engine) return;
 
     const renderer = new StageRenderer(host, engine);
+    rendererRef.current = renderer;
     void renderer.init();
 
     return () => {
+      rendererRef.current = null;
       renderer.destroy();
     };
   }, []);
+
+  useEffect(() => {
+    rendererRef.current?.setPowerSave(powerSave);
+  }, [powerSave]);
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -223,12 +237,20 @@ export function App() {
       const names = features.map((f) => f.name).join('、');
       showToast(`🎉 新功能解锁：${names}！`);
     });
+    const offAch = engine.events.on('achievementUnlocked', ({ items }) => {
+      if (!isFeatureUnlocked('achievements', engine.maxStageReached)) return;
+      const first = items[0];
+      if (!first) return;
+      const suffix = items.length > 1 ? ` 等 ${items.length} 项` : '';
+      showToast(`达成成就：${first.name}${suffix}`);
+    });
 
     return () => {
       window.clearInterval(uiTimer);
       window.clearInterval(saveTimer);
       window.removeEventListener('beforeunload', persistNow);
       offUnlock();
+      offAch();
       offNotices.forEach(off => off());
       window.clearTimeout(noticeTimer);
     };
@@ -441,7 +463,10 @@ export function App() {
   const hasGachaDot = snapshot.gems >= 500;
 
   const shopUnlocked = isFeatureUnlocked('shop', snapshot.maxStageReached);
+  const achUnlocked = isFeatureUnlocked('achievements', snapshot.maxStageReached);
   const hasShopReward = shopUnlocked && engine.shop.hasClaimablePassOrMonthly(snapshot.maxStageReached);
+  const achSummary = snapshot.achievementSummary;
+  const hasAchReward = achUnlocked && achSummary.totalClaimable > 0;
   const isBossPhase = snapshot.phase === 'BOSS_FIGHT';
   const isDungeonPhase = snapshot.phase === 'DUNGEON_FIGHT' && snapshot.activeDungeon !== null;
   const progressPct = isDungeonPhase
@@ -491,6 +516,23 @@ export function App() {
               </button>
               <button
                 type="button"
+                className="hud-chip-btn ach-trigger"
+                aria-label={achUnlocked ? (hasAchReward ? '成就殿堂，有奖励可领' : '成就殿堂') : '成就殿堂，到达 1-5 解锁'}
+                onClick={() => {
+                  if (!achUnlocked) {
+                    showToast(getFeatureRule('achievements').hint);
+                    return;
+                  }
+                  setAchievementModalTab('chains');
+                }}
+                title="成就殿堂"
+              >
+                <img src="/assets/icons/hud-trophy.png" alt="" />
+                <span>成就</span>
+                {hasAchReward && <span className="red-dot" />}
+              </button>
+              <button
+                type="button"
                 className={`hud-chip-btn speed-trigger ${snapshot.speedMultiplier === 2 ? 'active' : ''}`}
                 onClick={handleToggleSpeed}
                 title="切换战斗倍速"
@@ -526,6 +568,34 @@ export function App() {
                         {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
                         <span>全部静音</span>
                         <em className={muted ? 'on' : ''}>{muted ? '开' : '关'}</em>
+                      </button>
+                      <button
+                        type="button"
+                        className="settings-item"
+                        onClick={() => {
+                          const enabled = engine.toggleAutoRetryBoss();
+                          refreshAndPersist(enabled ? '已开启卡关自动重试首领' : '已关闭卡关自动重试首领');
+                        }}
+                      >
+                        <span className="settings-tag-dot">首</span>
+                        <span>自动重试首领</span>
+                        <em className={snapshot.autoRetryBoss ? 'on' : ''}>{snapshot.autoRetryBoss ? '开' : '关'}</em>
+                      </button>
+                      <button
+                        type="button"
+                        className="settings-item"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          setPowerSave((prev) => {
+                            const next = !prev;
+                            setPowerSaveStart(next ? { at: Date.now(), gold: engine.gold } : null);
+                            return next;
+                          });
+                        }}
+                      >
+                        <span className="settings-tag-dot">省</span>
+                        <span>省电挂机模式</span>
+                        <em className={powerSave ? 'on' : ''}>{powerSave ? '开' : '关'}</em>
                       </button>
                       <button
                         type="button"
@@ -595,9 +665,22 @@ export function App() {
                   {snapshot.themeName} {snapshot.stageLabel}
                 </span>
                 {snapshot.isLooping ? (
-                  <button type="button" className="capsule-cta boss" onClick={handleChallengeBoss}>
-                    挑战 BOSS
-                  </button>
+                  <div className="capsule-boss-actions">
+                    <button type="button" className="capsule-cta boss" onClick={handleChallengeBoss}>
+                      挑战 BOSS
+                    </button>
+                    <button
+                      type="button"
+                      className={`capsule-cta auto-retry ${snapshot.autoRetryBoss ? 'active' : ''}`}
+                      onClick={() => {
+                        const enabled = engine.toggleAutoRetryBoss();
+                        refreshAndPersist(enabled ? '升级或每60秒将自动重试首领' : '已关闭自动重试首领');
+                      }}
+                      title="升级属性或每 60 秒自动重试挑战首领"
+                    >
+                      自动
+                    </button>
+                  </div>
                 ) : (
                   <div className="capsule-track">
                     <div
@@ -615,10 +698,30 @@ export function App() {
             )}
           </div>
 
-          {/* 浮层 2.5：右上实时总战力（CP）徽章 */}
-          <div className="floating-cp-badge" title="综合战斗力">
-            <span className="cp-label">战力</span>
-            <span className="cp-val">{combatPower.format()}</span>
+          {/* 浮层 2.5：右上实时总战力（CP）与荣誉称号徽章 */}
+          <div className="floating-cp-stack">
+            {achSummary.equippedTitle && (
+              <button
+                type="button"
+                className="floating-title-pill"
+                style={{ borderColor: achSummary.equippedTitle.color, color: achSummary.equippedTitle.color }}
+                onClick={() => setAchievementModalTab('titles')}
+                title="点击切换荣誉称号"
+              >
+                【{achSummary.equippedTitle.name}】
+              </button>
+            )}
+            <button
+              type="button"
+              className="floating-cp-badge clickable"
+              title="点击查看伤害统计与六大乘区诊断"
+              aria-label="综合战斗力，点击查看伤害诊断"
+              onClick={() => setAnalyticsOpen(true)}
+            >
+              <span className="cp-label">战力</span>
+              <span className="cp-val">{combatPower.format()}</span>
+              <span className="cp-hint">诊断</span>
+            </button>
           </div>
 
           {/* 浮层 3：右上侧三大祝福精致滴胶微标（避让怪物路径） */}
@@ -672,6 +775,30 @@ export function App() {
             <div role="status" className={`battle-notice ${isBossPhase ? 'boss' : ''}`}>{battleNotice}</div>
           ) : snapshot.rageActive && <div className="rage-badge">狂暴强化中</div>}
           {toastMsg && <div role="status" className="stage-toast">{toastMsg}</div>}
+          {powerSave && (
+            <button
+              type="button"
+              className="power-save-overlay"
+              onClick={() => {
+                setPowerSave(false);
+                setPowerSaveStart(null);
+              }}
+            >
+              <div className="power-save-card">
+                <span className="power-save-title">省电挂机中 · 后台战斗持续运行</span>
+                <div className="power-save-stats">
+                  <span>关卡 {snapshot.stageLabel}</span>
+                  <span>
+                    已挂机 {powerSaveStart ? Math.max(0, Math.floor((Date.now() - powerSaveStart.at) / 60000)) : 0} 分
+                  </span>
+                  <span>
+                    收益 +{powerSaveStart ? snapshot.gold.sub(powerSaveStart.gold).max(BigNumber.ZERO).format() : '0'} 金
+                  </span>
+                </div>
+                <span className="power-save-exit">轻触屏幕恢复画面</span>
+              </div>
+            </button>
+          )}
         </section>
 
         {/* 紧凑原生手游 6 槽快捷技能坞（未满槽位显示凹槽锁孔，增强收集欲） */}
@@ -968,6 +1095,25 @@ export function App() {
             maxStageReached={snapshot.maxStageReached}
             onMutate={refreshAndPersist}
             onClose={() => setShopOpen(false)}
+          />
+        )}
+
+        {/* 长期成就与荣誉段位弹窗 */}
+        {achievementModalTab && (
+          <AchievementModal
+            engine={engine}
+            initialTab={achievementModalTab}
+            onChanged={refreshAndPersist}
+            onClose={() => setAchievementModalTab(null)}
+          />
+        )}
+
+        {/* 战力诊断与实时伤害统计弹窗 */}
+        {analyticsOpen && (
+          <BattleAnalyticsModal
+            engine={engine}
+            onClose={() => setAnalyticsOpen(false)}
+            onNavigateTab={(tab) => setActiveTab(tab)}
           />
         )}
 

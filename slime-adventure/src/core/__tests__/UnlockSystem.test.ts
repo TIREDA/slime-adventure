@@ -28,7 +28,7 @@ describe('UnlockSystem 新手渐进解锁漏斗', () => {
   it('跨过关卡里程碑时能准确返回新解锁列表', () => {
     expect(getNewlyUnlockedFeatures(1, 2)).toHaveLength(0);
     expect(getNewlyUnlockedFeatures(2, 3).map((r) => r.id)).toEqual(['gacha']);
-    expect(getNewlyUnlockedFeatures(1, 13).map((r) => r.id)).toEqual(['gacha', 'shop', 'dungeons', 'slimeAssist1', 'relics']);
+    expect(getNewlyUnlockedFeatures(1, 13).map((r) => r.id)).toEqual(['gacha', 'shop', 'achievements', 'dungeons', 'slimeAssist1', 'relics']);
     expect(getNewlyUnlockedFeatures(10, 10)).toHaveLength(0);
   });
 });

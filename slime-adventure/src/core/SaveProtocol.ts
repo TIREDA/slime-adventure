@@ -1,8 +1,10 @@
+import { AchievementSaveData } from './AchievementSystem';
 import { BigNumber, BigNumberJSON } from './BigNumber';
 import { CollectionSaveData } from './CollectionSystem';
 import { EndgameSaveData } from './EndgameSystem';
 import { EventSchedulerSaveData } from './EventScheduler';
 import { StatLevels, createInitialStatLevels } from './GrowthSystem';
+import { IdleOptionsSaveData, LoadoutSaveData } from './LoadoutSystem';
 import { MetaSaveData } from './MetaProgressSystem';
 import { QuestSaveData } from './QuestSystem';
 import { getMonsterStats } from '../data/stages';
@@ -58,6 +60,9 @@ export interface SaveDataV6 {
   shop: ShopSaveData | null;
   summon: SummonMetaSaveData | null;
   events?: EventSchedulerSaveData | null;
+  achievements?: AchievementSaveData | null;
+  loadouts?: LoadoutSaveData | null;
+  idleOptions?: IdleOptionsSaveData | null;
 }
 
 export interface SaveDataV5 {
@@ -76,6 +81,9 @@ export interface SaveDataV5 {
   shop: ShopSaveData | null;
   summon: SummonMetaSaveData | null;
   events?: EventSchedulerSaveData | null;
+  achievements?: AchievementSaveData | null;
+  loadouts?: LoadoutSaveData | null;
+  idleOptions?: IdleOptionsSaveData | null;
 }
 
 export interface SaveDataV4 {
@@ -143,6 +151,9 @@ export interface ParsedSaveState {
   shop: ShopSaveData | null;
   summon: SummonMetaSaveData | null;
   events: EventSchedulerSaveData | null;
+  achievements: AchievementSaveData | null;
+  loadouts: LoadoutSaveData | null;
+  idleOptions: IdleOptionsSaveData | null;
   offlineReward: OfflineRewardInfo | null;
 }
 
@@ -188,6 +199,9 @@ export function parseSaveData(initialSave?: AnySaveData | null, now = Date.now()
   const shop = initialSave.version === 5 || initialSave.version === 6 ? (initialSave.shop ?? null) : null;
   const summon = initialSave.version === 5 || initialSave.version === 6 ? (initialSave.summon ?? null) : null;
   const events = initialSave.version === 6 ? (initialSave.events ?? null) : null;
+  const achievements = initialSave.version === 6 ? (initialSave.achievements ?? null) : null;
+  const loadouts = initialSave.version === 6 ? (initialSave.loadouts ?? null) : null;
+  const idleOptions = initialSave.version === 6 ? (initialSave.idleOptions ?? null) : null;
   const offlineCapMinutes = shop?.privileges?.offlineCap12h ? 720 : 480;
 
   return {
@@ -204,6 +218,9 @@ export function parseSaveData(initialSave?: AnySaveData | null, now = Date.now()
     shop,
     summon,
     events,
+    achievements,
+    loadouts,
+    idleOptions,
     offlineReward: computeOfflineReward(stageIndex, initialSave.savedAt, now, offlineCapMinutes),
   };
 }

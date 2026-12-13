@@ -2,7 +2,7 @@
 
 2026-12-13 · [返回来源与验收记录](./ASSET_ORIGIN.md)
 
-累计生成 **10 张透明 PNG 图集**，裁切得到 **146 张独立图标**。图集保存在 [art-sources](./art-sources/)，成品在 [public/assets/icons](../public/assets/icons/)。图集只用于追溯和重新切图，不随游戏加载。点击下方图集名称查看原图，点击单个文件名查看成品。
+累计生成 **13 张透明 PNG 图集**，裁切得到 **167 张独立图标**。图集保存在 [art-sources](./art-sources/)，成品在 [public/assets/icons](../public/assets/icons/)。图集只用于追溯和重新切图，不随游戏加载。点击下方图集名称查看原图，点击单个文件名查看成品。
 
 | 批次 | 原始图集 | 原图尺寸 | 排列 | 成品 | 首次提交 |
 | --- | --- | --- | --- | --- | --- |
@@ -16,12 +16,15 @@
 | 08 | [补图 01 · 技能](./art-sources/08-skills.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | 7fd06d5 |
 | 09 | [补图 01 · 同伴](./art-sources/09-companions.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | 7fd06d5 |
 | 10 | [补图 01 · 同伴](./art-sources/10-companions.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | 7fd06d5 |
+| 11 | [补图 02 · 史莱姆头像](./art-sources/11-slimes.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | 待提交 |
+| 12 | [补图 02 · 史莱姆头像](./art-sources/12-slimes.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | 待提交 |
+| 13 | [补图 02 · 创世星灵与副本](./art-sources/13-slimes-dungeons.png) | 2172 × 724 | 3 列 × 1 行 | 3 张 | 待提交 |
 
 ## 使用与复核
 
 - **生成记录**　图集 01～06 由 Codex 会话 `01a26f30-6dee-7e01-8ebc-c60eedb08e46` 使用内置图像生成工具原创绘制。各批次保留工具输出的原始文件名和未修改的原图。风格统一采用深棕轮廓、高光和明亮色块，以便小尺寸识别。
-- **切图参数**　[下载逐图裁切坐标及 SHA-256 清单](./art-sources/manifest.csv)。行、列从 1 开始，像素坐标以原图左上角为 (0, 0)。用 Sharp 按左、上、宽、高提取，保持比例居中缩放、透明补边并输出调色板 PNG。第 05 批为 96 × 96，使用默认质量，其余为 128 × 128，质量参数 95。图集 07～10 由 Codex 会话 `01a26ff0-cf90-7691-9e4c-e059bccf9578` 使用内置图像生成工具绘制，等比居中缩至 120 × 120 后四边各补 4 像素透明边，再输出质量 95 的调色板 PNG。各行间距有差异，请按清单裁切。
-- **核验结果**　图集 01～06 的 6 张归档图与生成工具输出的 SHA-256 均一致。按原参数重切后，110 个文件与当前项目成品逐字节一致，且与两次提交新增的图标文件集合相符。图集 07～10 与工具输出逐字节一致，复切的 36 张 PNG 与成品逐字节一致。
+- **切图参数**　[下载逐图裁切坐标及 SHA-256 清单](./art-sources/manifest.csv)。行、列从 1 开始，像素坐标以原图左上角为 (0, 0)。用 Sharp 按左、上、宽、高提取，保持比例居中缩放、透明补边并输出调色板 PNG。第 05 批为 96 × 96，使用默认质量，其余为 128 × 128，质量参数 95。图集 07～10 由 Codex 会话 `01a26ff0-cf90-7691-9e4c-e059bccf9578` 使用内置图像生成工具绘制，等比居中缩至 120 × 120 后四边各补 4 像素透明边，再输出质量 95 的调色板 PNG。各行间距有差异，请按清单裁切。图集 11～13 由 Codex 会话 `01a26ff7-eefb-7d51-b274-71a1fee542dc` 使用内置图像生成工具绘制，沿用图集 07～10 的切图参数。
+- **核验结果**　图集 01～06 的 6 张归档图与生成工具输出的 SHA-256 均一致。按原参数重切后，110 个文件与当前项目成品逐字节一致，且与两次提交新增的图标文件集合相符。图集 07～10 与工具输出逐字节一致，复切的 36 张 PNG 与成品逐字节一致。图集 11～13 与工具输出逐字节一致，21 张成品复切一致。
 
 ## 接入位置
 
@@ -225,3 +228,31 @@
 | ![灵火幼狐](../public/assets/icons/comp-fox_cub.png)<br>[灵火幼狐](../public/assets/icons/comp-fox_cub.png) | ![啸风白虎](../public/assets/icons/comp-white_tiger.png)<br>[啸风白虎](../public/assets/icons/comp-white_tiger.png) | ![天狼星兽](../public/assets/icons/comp-celestial_wolf.png)<br>[天狼星兽](../public/assets/icons/comp-celestial_wolf.png) |
 | ![火苗幼龙](../public/assets/icons/comp-whelp.png)<br>[火苗幼龙](../public/assets/icons/comp-whelp.png) | ![霜翼亚龙](../public/assets/icons/comp-frost_wyrm.png)<br>[霜翼亚龙](../public/assets/icons/comp-frost_wyrm.png) | ![翡翠古龙](../public/assets/icons/comp-emerald_dragon.png)<br>[翡翠古龙](../public/assets/icons/comp-emerald_dragon.png) |
 | ![微光小精灵](../public/assets/icons/comp-wisp.png)<br>[微光小精灵](../public/assets/icons/comp-wisp.png) | ![月影仙灵](../public/assets/icons/comp-moon_fairy.png)<br>[月影仙灵](../public/assets/icons/comp-moon_fairy.png) | ![星界幻灵](../public/assets/icons/comp-astral_mage.png)<br>[星界幻灵](../public/assets/icons/comp-astral_mage.png) |
+
+## 11　史莱姆头像
+
+原始文件 `exec-d95c9edb-3110-416d-a23b-3fba504220eb.png`
+
+| 第一列 | 第二列 | 第三列 |
+| --- | --- | --- |
+| ![沼泽毒液](../public/assets/icons/slime-venom.png)<br>[沼泽毒液](../public/assets/icons/slime-venom.png) | ![岩石守卫](../public/assets/icons/slime-stone.png)<br>[岩石守卫](../public/assets/icons/slime-stone.png) | ![清风嫩芽](../public/assets/icons/slime-sprout.png)<br>[清风嫩芽](../public/assets/icons/slime-sprout.png) |
+| ![圣光牧师](../public/assets/icons/slime-priest.png)<br>[圣光牧师](../public/assets/icons/slime-priest.png) | ![矿工铁镐](../public/assets/icons/slime-miner.png)<br>[矿工铁镐](../public/assets/icons/slime-miner.png) | ![暗夜蝙蝠](../public/assets/icons/slime-bat.png)<br>[暗夜蝙蝠](../public/assets/icons/slime-bat.png) |
+| ![蜜糖布丁](../public/assets/icons/slime-pudding.png)<br>[蜜糖布丁](../public/assets/icons/slime-pudding.png) | ![发条机甲](../public/assets/icons/slime-mech.png)<br>[发条机甲](../public/assets/icons/slime-mech.png) | ![炼金富豪](../public/assets/icons/slime-alchemist.png)<br>[炼金富豪](../public/assets/icons/slime-alchemist.png) |
+
+## 12　史莱姆头像
+
+原始文件 `exec-083b94d5-9332-4bd2-9165-a1f8e4b07f2c.png`
+
+| 第一列 | 第二列 | 第三列 |
+| --- | --- | --- |
+| ![樱花剑豪](../public/assets/icons/slime-sakura.png)<br>[樱花剑豪](../public/assets/icons/slime-sakura.png) | ![深海人鱼](../public/assets/icons/slime-mermaid.png)<br>[深海人鱼](../public/assets/icons/slime-mermaid.png) | ![幽灵船长](../public/assets/icons/slime-captain.png)<br>[幽灵船长](../public/assets/icons/slime-captain.png) |
+| ![赤焰龙裔](../public/assets/icons/slime-dragonkin.png)<br>[赤焰龙裔](../public/assets/icons/slime-dragonkin.png) | ![极光女神](../public/assets/icons/slime-aurora.png)<br>[极光女神](../public/assets/icons/slime-aurora.png) | ![星界大魔导](../public/assets/icons/slime-archmage.png)<br>[星界大魔导](../public/assets/icons/slime-archmage.png) |
+| ![时间旅者](../public/assets/icons/slime-traveler.png)<br>[时间旅者](../public/assets/icons/slime-traveler.png) | ![绯红女武神](../public/assets/icons/slime-valkyrie.png)<br>[绯红女武神](../public/assets/icons/slime-valkyrie.png) | ![万象共鸣体](../public/assets/icons/slime-echo.png)<br>[万象共鸣体](../public/assets/icons/slime-echo.png) |
+
+## 13　创世星灵与副本
+
+原始文件 `exec-8f1c9843-5380-406a-9af8-ff5d8f60bc51.png`
+
+| 第一列 | 第二列 | 第三列 |
+| --- | --- | --- |
+| ![创世星灵](../public/assets/icons/slime-genesis.png)<br>[创世星灵](../public/assets/icons/slime-genesis.png) | ![符文秘境](../public/assets/icons/dungeon-rune_secret.png)<br>[符文秘境](../public/assets/icons/dungeon-rune_secret.png) | ![萌宠乐园](../public/assets/icons/dungeon-pet_paradise.png)<br>[萌宠乐园](../public/assets/icons/dungeon-pet_paradise.png) |
