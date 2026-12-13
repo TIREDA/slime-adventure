@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Castle,
   Coins,
   Download,
   FastForward,
@@ -9,11 +8,7 @@ import {
   Music,
   RotateCcw,
   Settings,
-  Shield,
   ShoppingBag,
-  Smile,
-  Sparkles,
-  Sword,
   Trophy,
   Volume2,
   VolumeX,
@@ -720,12 +715,25 @@ export function App() {
         <main className="bottom-panel">
           {activeTab === 'stats' && (
             <>
-              <div className="panel-toolbar">
-                <div className="panel-title">能力成长</div>
+              <div className="panel-toolbar growth-toolbar">
+                <div className="buy-mode-group" aria-label="能力成长" role="group">
+                  {(['basic', 'advanced'] as StatTier[]).map((tier) => (
+                    <button
+                      key={tier}
+                      aria-pressed={statTier === tier}
+                      type="button"
+                      className={`buy-mode-btn ${statTier === tier ? 'active' : ''}`}
+                      onClick={() => setStatTier(tier)}
+                    >
+                      {tier === 'basic' ? '基础' : '进阶'}
+                    </button>
+                  ))}
+                </div>
                 <div className="buy-mode-group">
                   {([1, 10, 100, 'MAX'] as BuyMode[]).map((mode) => (
                     <button
                       key={String(mode)}
+                      aria-pressed={buyMode === mode}
                       type="button"
                       className={`buy-mode-btn ${buyMode === mode ? 'active' : ''}`}
                       onClick={() => setBuyMode(mode)}
@@ -736,18 +744,6 @@ export function App() {
                 </div>
               </div>
 
-              <div className="buy-mode-group" style={{ marginBottom: 6 }}>
-                {(['basic', 'advanced'] as StatTier[]).map((tier) => (
-                  <button
-                    key={tier}
-                    type="button"
-                    className={`buy-mode-btn ${statTier === tier ? 'active' : ''}`}
-                    onClick={() => setStatTier(tier)}
-                  >
-                    {tier === 'basic' ? '基础' : '进阶'}
-                  </button>
-                ))}
-              </div>
               {statTier === 'advanced' && !isFeatureUnlocked('advancedGrowth', snapshot.maxStageReached) && (
                 <div className="panel-hint">{getFeatureRule('advancedGrowth').hint}</div>
               )}
@@ -842,34 +838,38 @@ export function App() {
         </main>
 
         {/* 原生手游 5 Tab 底部导航 */}
-        <nav className="tab-bar tab-bar-5">
+        <nav className="tab-bar tab-bar-5" aria-label="游戏菜单">
           <button
             type="button"
+            aria-current={activeTab === 'stats' ? 'page' : undefined}
             className={`tab-item ${activeTab === 'stats' ? 'active' : ''}`}
             onClick={() => setActiveTab('stats')}
           >
-            <Sword size={18} strokeWidth={2.2} />
+            <img className="nav-art" src="/assets/icons/nav-stats.png" alt="" draggable={false} />
             <span>属性</span>
           </button>
           <button
             type="button"
+            aria-current={activeTab === 'slimes' ? 'page' : undefined}
             className={`tab-item ${activeTab === 'slimes' ? 'active' : ''}`}
             onClick={() => setActiveTab('slimes')}
           >
-            <Smile size={18} strokeWidth={2.2} />
+            <img className="nav-art" src="/assets/icons/nav-slimes.png" alt="" draggable={false} />
             <span>史莱姆</span>
           </button>
           <button
             type="button"
+            aria-current={activeTab === 'equip' ? 'page' : undefined}
             className={`tab-item ${activeTab === 'equip' ? 'active' : ''}`}
             onClick={() => setActiveTab('equip')}
           >
             {hasEquipDot && <span className="red-dot" />}
-            <Shield size={18} strokeWidth={2.2} />
+            <img className="nav-art" src="/assets/icons/nav-equip.png" alt="" draggable={false} />
             <span>装备</span>
           </button>
           <button
             type="button"
+            aria-current={activeTab === 'dungeons' ? 'page' : undefined}
             className={`tab-item ${activeTab === 'dungeons' ? 'active' : ''}`}
             onClick={() => {
               if (!isFeatureUnlocked('dungeons', snapshot.maxStageReached)) {
@@ -882,15 +882,15 @@ export function App() {
             {isFeatureUnlocked('dungeons', snapshot.maxStageReached) && hasDungeonDot && (
               <span className="red-dot" />
             )}
-            {isFeatureUnlocked('dungeons', snapshot.maxStageReached) ? (
-              <Castle size={18} strokeWidth={2.2} />
-            ) : (
-              <Lock size={16} strokeWidth={2.2} />
+            <img className="nav-art" src="/assets/icons/nav-adventure.png" alt="" draggable={false} />
+            {!isFeatureUnlocked('dungeons', snapshot.maxStageReached) && (
+              <Lock className="nav-lock" size={15} aria-label="未解锁" />
             )}
             <span>冒险</span>
           </button>
           <button
             type="button"
+            aria-current={activeTab === 'gacha' ? 'page' : undefined}
             className={`tab-item ${activeTab === 'gacha' ? 'active' : ''}`}
             onClick={() => {
               if (!isFeatureUnlocked('gacha', snapshot.maxStageReached)) {
@@ -903,10 +903,9 @@ export function App() {
             {isFeatureUnlocked('gacha', snapshot.maxStageReached) && hasGachaDot && (
               <span className="red-dot" />
             )}
-            {isFeatureUnlocked('gacha', snapshot.maxStageReached) ? (
-              <Sparkles size={18} strokeWidth={2.2} />
-            ) : (
-              <Lock size={16} strokeWidth={2.2} />
+            <img className="nav-art" src="/assets/icons/nav-summon.png" alt="" draggable={false} />
+            {!isFeatureUnlocked('gacha', snapshot.maxStageReached) && (
+              <Lock className="nav-lock" size={15} aria-label="未解锁" />
             )}
             <span>召唤</span>
           </button>

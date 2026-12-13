@@ -1,12 +1,12 @@
-# 《史莱姆大冒险》技术架构、数值与外部 AI 表现层接管契约
+# 《史莱姆大冒险》技术架构、数值与表现层接口约定
 
-> 本文档与当前代码库同步，记录核心分层架构、数值公式、存档协议，以及供**外部设计 AI 接管页面 UI、动效演出与美术素材**的完整接口契约。
+> 本文档与当前代码库同步，记录核心分层架构、数值公式、存档协议，以及页面、动效与美术素材的接入方式。
 
 ---
 
 ## 一、系统分层架构（Headless Core 优先）
 
-采用严格单向数据流的 **4 层解耦架构**（主工程聚焦 `core/` 与 `data/`；`ui/`、`render/`、`audio/`、`public/assets/` 可由外部设计 AI 整体替换或重做）：
+采用严格单向数据流的 **4 层解耦架构**（核心层可脱离界面运行，表现层由 Codex 统一设计和维护）：
 
 ```text
 src/
@@ -30,13 +30,13 @@ src/
 │   ├── slimes.ts              # 史莱姆军团定义
 │   ├── dungeons.ts            # 资源副本与三大祝福配置
 │   └── shop.ts                # 商业化商品目录、5 种奖励原语与推关战令 10 档里程碑
-├── render/                    # 【外部 AI 可替换 · 战斗舞台渲染层】
+├── render/                    # 【战斗舞台渲染层】
 │   ├── StageCanvas.ts         # 战斗舞台与实体渲染（消费 BattleEngine 状态与 EventBus）
 │   ├── VfxHelpers.ts          # 飘字/粒子/金币对象池
 │   └── VfxTextures.ts         # 特效纹理工厂
-├── audio/                     # 【外部 AI 可替换 · 音频层】
+├── audio/                     # 【音频层】
 │   └── SoundFX.ts             # Web Audio 合成音效与 BGM（可替换为外部音频资产）
-└── ui/                        # 【外部 AI 可替换 · React 交互界面层（主工程仅维护极简验证壳）】
+└── ui/                        # 【React 交互界面层】
     ├── GameIcons.tsx          # 占位矢量徽章
     ├── CollectionPanels.tsx   # 装备/技能/同伴与三池召唤验证壳（概率表/心愿单/保底/免费抽）
     ├── MetaPanels.tsx         # 史莱姆、副本与结算面板
@@ -72,9 +72,9 @@ $$\text{FinalATK} = \text{BaseATK} \times M_{\text{武器装备}} \times M_{\tex
 
 ---
 
-## 三、外部 AI 视觉 / 页面 / 素材接管契约
+## 三、页面、动效与素材接入约定
 
-> 外部设计 AI 重做前端页面、动画或替换素材时，**只需对接以下 3 类接口与素材目录约定，无需改动 `src/core/` 与 `src/data/`**。
+> Codex 重做前端页面、动画或替换素材时，**只需对接以下 3 类接口与素材目录约定，无需改动 `src/core/` 与 `src/data/`**。
 
 ### 3.1 只读状态与命令接口（UI ↔ Engine）
 - **状态读取**：定时或事件驱动调用 `engine.getSnapshot(): BattleSnapshot`，获取关卡（`stageIndex / maxStageReached / stageLabel`）、资源（`gold / gems / crystals / forks`）、属性与等级（`stats / statLevels / bonuses`）、技能冷却、任务、离线奖励与 Boss 状态。
@@ -89,10 +89,10 @@ $$\text{FinalATK} = \text{BaseATK} \times M_{\text{武器装备}} \times M_{\tex
 - 召唤演出：`summonCompleted`（携带 `SummonBatchSummary`：`items / highestRarity / animationTier / hasFakeout / usedTickets / spentGems / isFreePull`）
 
 ### 3.3 舞台坐标与素材目录约定（参考基准）
-- **逻辑战斗坐标**：画布基准 `540 × 460`，主角站位 `HERO_X = 108`、地面 `GROUND_Y = 305`、索敌右边界 `ATTACK_RANGE_MAX_X = 485`（外部重做舞台时按比例缩放即可）。
+- **逻辑战斗坐标**：画布基准 `540 × 460`，主角站位 `HERO_X = 108`、地面 `GROUND_Y = 305`、索敌右边界 `ATTACK_RANGE_MAX_X = 485`（重做舞台时按比例缩放即可）。
 - **素材目录（`public/assets/`）**：
   - 角色/怪物/背景：`hero-slime.png`、`boss-*.png`、`monster-*.png`、`comp-*.png`、`bg-*.webp`、`fg-*.png`
-  - 图标目录：`public/assets/icons/`（按 `stat-<key>.png`、道具/技能 ID 映射；若外部 AI 提供新图集，直接按相同路径替换即可，无需改逻辑代码）。
+  - 图标目录为 `public/assets/icons/`。使用 `stat-<key>.png`、`skill-<id>.png`、`equip-<id>.png`、`comp-<id>.png` 和 `nav-<入口>.png`。已有同伴优先使用 `spriteAsset`。新增图标使用 128 × 128 透明 PNG，保留轮廓与高光，缩至 32 像素时仍应能分辨。
   - 项目内原有 `scripts/process-*.mjs` 与 `scripts/slice-*.mjs` 保留作为可选切图工具，不再作为主工程强制前置流程。
 
 ---

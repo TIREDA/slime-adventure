@@ -2,13 +2,13 @@
 
 > **职责边界（遵循铁律 5）**：
 > - **主工程交付（第一章）**：三池概率公示数据、Lv.5 心愿单权重 `×2`、100/300 双层保底持久化、每日免费抽与召唤券优先抵扣、极速模式状态、以及抽卡结果元数据（`animationTier / isFakeout / isAncient / isNew`）与极简功能验证弹窗。
-> - **外部设计 AI 接管（第二至四章）**：殿堂页面排版、3D 翻牌、红/彩全屏演出、Fake-out 碎裂动画、欧皇战报卡片与 5 组音效，主工程不在此投入前端视觉开发。
+> - **表现层规划（第二至四章）**：殿堂页面排版、3D 翻牌、红/彩全屏演出、Fake-out 碎裂动画、欧皇战报卡片与 5 组音效，由 Codex 负责设计与接入。
 
 ---
 
 ## 一、主工程核心逻辑与数据契约（✅ 已落地验收）
 
-> **落地文件**：[src/core/SummonSystem.ts](../src/core/SummonSystem.ts)、[src/core/CollectionSystem.ts](../src/core/CollectionSystem.ts)、[src/core/BattleEngine.ts](../src/core/BattleEngine.ts)、[src/core/__tests__/SummonSystem.test.ts](../src/core/__tests__/SummonSystem.test.ts)（单测全过，已派发 `summonCompleted` 表现事件供外部 AI 消费）。
+> **落地文件**：[src/core/SummonSystem.ts](../src/core/SummonSystem.ts)、[src/core/CollectionSystem.ts](../src/core/CollectionSystem.ts)、[src/core/BattleEngine.ts](../src/core/BattleEngine.ts)、[src/core/__tests__/SummonSystem.test.ts](../src/core/__tests__/SummonSystem.test.ts)（单测全过，已派发 `summonCompleted` 表现事件供表现层消费）。
 
 ### 1.1 状态与资产接口（对接 `SaveDataV5.summon`）
 - **多货币与券池**：支持 `钻石` 与三池独立 `召唤券`（优先消耗召唤券，不足再扣钻石）。
@@ -31,9 +31,9 @@
 
 ---
 
-## 二、[外部 AI 表现层参考] 分级电影级抽卡演出动画
+## 二、[表现层设计] 分级电影级抽卡演出动画
 
-> 以下章节仅作为交给外部设计 AI 制作抽卡演出与页面交互的设计规格，主工程通过 `animationTier` 与单卡 `isFakeout / isAncient` 字段驱动，无需在主工程手写复杂动效。
+> 以下章节为抽卡演出与页面交互的设计规格，主工程通过 `animationTier` 与单卡 `isFakeout / isAncient` 字段驱动。
 
 每次 11 连或 35 连触发前，预扫描本次结果中的**最高稀有度**与是否包含**太古变异**，按 5 档触发差异化视听演出（全部采用 CSS 3D + Canvas/WebGL 粒子 + Web Audio 合成，零大体积视频包袱）：
 
@@ -49,7 +49,7 @@
 
 ---
 
-## 三、[外部 AI 表现层参考] 结算结果页交互与战报卡
+## 三、[表现层设计] 结算结果页交互与战报卡
 
 1. **高阶置顶 + 持续流光**：结果网格按品质降序排列，永恒/神话/太古/`NEW` 卡置顶并常驻流光扫光边框。
 2. **页内一键「5 合 1」与「极品词条对比替换」**：
@@ -62,7 +62,7 @@
 
 ---
 
-## 四、[外部 AI 表现层参考] 召唤音效规格（`src/audio/SoundFX.ts` 或外部音频）
+## 四、[表现层设计] 召唤音效规格（`src/audio/SoundFX.ts` 或外部音频）
 
 零外部音频文件依赖，新增 5 组召唤专属合成音效：
 1. `playSummonCharge()`：蓄力升调滤波器扫描（Sweep），用于红/彩特写前摇

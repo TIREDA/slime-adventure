@@ -670,22 +670,26 @@ body,
   flex: 1;
   padding: 2px 10px 7px;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(min-content, 1fr));
   gap: 6px;
   min-height: 0;
+  background: linear-gradient(#edf8ed, #d8efdf);
+  padding-top: 4px;
+  overflow-y: auto;
 }
 
 .stat-tile {
-  background: #ffffff;
-  border: 1.5px solid #e7f2ea;
+  background: linear-gradient(#fff, #fffaf0);
+  border: 1px solid #c1dbc7;
   border-radius: 16px;
   padding: 6px 8px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 4px;
-  box-shadow: 0 3px 0 #e6efe8;
+  box-shadow: 0 2px #aacbb7;
+  min-width: 0;
 }
 
 .stat-tile-top {
@@ -698,7 +702,7 @@ body,
   width: 36px;
   height: 36px;
   border-radius: 12px;
-  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #eaf9f0 100%);
+  background: transparent;
   border: 1.5px solid #d5f0df;
   display: flex;
   align-items: center;
@@ -707,8 +711,8 @@ body,
 }
 
 .stat-tile-img {
-  width: 28px;
-  height: 28px;
+  width: 35px;
+  height: 35px;
   object-fit: contain;
   filter: drop-shadow(0 2px 3px rgba(74, 53, 39, 0.15));
 }
@@ -744,7 +748,7 @@ body,
   margin-top: 2px;
   font-size: 14px;
   font-weight: 900;
-  color: var(--ink-cocoa);
+  color: #116350;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1533,9 +1537,9 @@ body,
 /* ===== 4. 明亮奶油 5 Tab 底部导航 ===== */
 .tab-bar {
   display: grid;
-  background: #ffffff;
-  border-top: 2px solid #edf4ee;
-  padding: 4px 8px 6px;
+  background: linear-gradient(#fffdf0, #ffedcc);
+  border-top: 2px solid #c09255;
+  padding: 4px 6px max(5px, env(safe-area-inset-bottom));
   gap: 4px;
   flex-shrink: 0;
 }
@@ -1548,23 +1552,24 @@ body,
   position: relative;
   border: none;
   background: transparent;
-  color: var(--ink-muted);
+  color: #694227;
   border-radius: 14px;
-  padding: 6px 4px;
+  padding: 2px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  font-size: 10.5px;
+  gap: 0;
+  font-size: 12px;
   font-weight: 900;
   cursor: pointer;
   transition: all 0.18s var(--spring);
 }
 
 .tab-item.active {
-  background: var(--kawaii-mint-bg);
-  color: var(--jelly-green-deep);
+  background: linear-gradient(#fff099, #ffc454);
+  color: #553213;
   transform: translateY(-2px);
+  box-shadow: inset 0 0 0 2px #e9a538, 0 2px #ad6934;
 }
 
 .red-dot {
@@ -1682,10 +1687,6 @@ body,
   font-weight: 900;
   padding: 1px 5px;
   border-radius: 999px;
-}
-
-.gacha-cell-emoji {
-  font-size: 20px;
 }
 
 .gacha-cell-name {
@@ -1929,4 +1930,68 @@ body,
 
 .settings-item.danger:hover {
   background: #fff0f3;
+}
+
+/* Forest canopy framing the portrait playfield */
+@media (min-width: 481px) {
+  .app-viewport {
+    background: linear-gradient(#123d43a8, #103e35d6), url('/assets/bg-forest.webp') center / cover;
+  }
+  .phone-shell {
+    border-color: #fff5ce;
+    box-shadow: 0 0 0 3px #674429, 0 24px 65px #09251e99;
+  }
+}
+
+.growth-toolbar {
+  background: #edf8ed;
+  padding: 5px 10px;
+}
+.growth-toolbar .buy-mode-group { background: #d6ebdd; }
+.growth-toolbar .buy-mode-btn { color: #365e51; padding: 5px clamp(6px, 2.2vw, 10px); }
+.growth-toolbar .buy-mode-btn.active {
+  color: #fff;
+  background: #187457;
+  box-shadow: 0 2px #11503e;
+}
+.panel-hint {
+  background: #fff1c6;
+  color: #724418;
+  font-size: 11px;
+  font-weight: bold;
+  padding: 3px;
+  text-align: center;
+}
+.tile-upgrade-btn:disabled, .tile-upgrade-btn:disabled .tile-up-cost { color: #726156; }
+.gacha-cell-art { width: 32px; height: 32px; object-fit: contain; }
+.nav-art { width: 32px; height: 32px; object-fit: contain; filter: drop-shadow(0 2px 0 #734e3436); }
+.tab-item.active .nav-art { transform: translateY(-3px) scale(1.12); }
+.nav-lock {
+  position: absolute;
+  top: 18px;
+  left: calc(50% + 4px);
+  padding: 2px;
+  border-radius: 50%;
+  color: white;
+  background: #59402d;
+}
+.tab-item:has(.nav-lock) .nav-art { filter: saturate(.5); }
+.tab-item .red-dot { z-index: 1; }
+button:focus-visible { outline: 2px solid #135aac; outline-offset: -2px; }
+@media (max-height: 815px) {
+  .stage-hero-area { height: 43%; min-height: 254px; }
+  .stat-tile { padding: 4px 6px; gap: 2px; }
+  .stats-grid-2x3 { gap: 5px; }
+}
+@media (max-width: 365px) {
+  .stat-tile-top { gap: 3px; }
+  .stat-tile-icon-wrap, .stat-tile-img { width: 26px; height: 26px; }
+  .stat-name { font-size: 11px; }
+  .stat-lv { padding: 1px 3px; }
+  .growth-toolbar .buy-mode-btn { padding-inline: 5px; }
+  .skill-dock-slots { gap: 3px; }
+  .dock-slot { width: 32px; height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-item, .tile-upgrade-btn, .shimmer-cta::after { animation: none; transition: none; }
 }

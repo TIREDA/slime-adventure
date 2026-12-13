@@ -25,22 +25,11 @@ import {
   getGachaExpRequired,
 } from '../data/catalog';
 
-function getEquipArtProps(id: string): { src: string; filter?: string } {
-  const armorFiles = new Set(['ar_leaf', 'ar_leather', 'ar_steel', 'ar_rune', 'ar_gold', 'ar_phoenix']);
-  if (armorFiles.has(id)) return { src: `/assets/icons/${id}.png` };
-  if (id === 'ar_exotic') return { src: '/assets/icons/ar_phoenix.png', filter: 'hue-rotate(175deg) brightness(1.15)' };
-
-  // 武器复用已生成的高精厚涂大剑与战斧，按阶梯精准多材质调色
-  const weaponStyle: Record<string, { src: string; filter?: string }> = {
-    wp_wood: { src: '/assets/icons/stat-atk.png', filter: 'sepia(0.85) saturate(0.75) brightness(0.88)' },
-    wp_copper: { src: '/assets/icons/stat-atk.png', filter: 'sepia(0.55) hue-rotate(-15deg) saturate(1.3)' },
-    wp_iron: { src: '/assets/icons/stat-critDmg.png', filter: 'hue-rotate(185deg) saturate(0.85) brightness(1.05)' },
-    wp_crystal: { src: '/assets/icons/stat-atk.png', filter: 'hue-rotate(250deg) saturate(1.5)' },
-    wp_flame: { src: '/assets/icons/stat-critDmg.png', filter: 'hue-rotate(12deg) saturate(1.45) brightness(1.05)' },
-    wp_dragon: { src: '/assets/icons/stat-critDmg.png', filter: 'saturate(1.7) contrast(1.1)' },
-    wp_exotic: { src: '/assets/icons/stat-atk.png', filter: 'hue-rotate(42deg) saturate(1.8) brightness(1.18)' },
-  };
-  return weaponStyle[id] ?? { src: '/assets/icons/stat-atk.png' };
+function collectionArt(pool: PoolType, id: string): string {
+  if (pool === 'companion') {
+    return COMPANION_CATALOG.find(comp => comp.id === id)?.spriteAsset ?? `/assets/icons/comp-${id}.png`;
+  }
+  return `/assets/icons/${pool}-${id}.png`;
 }
 
 function formatPercent(val: number): string {
@@ -256,10 +245,9 @@ export function EquipAndSkillPanel({ engine, onMutate }: PanelProps) {
                     {rarity.name}
                   </div>
                   <img
-                    src={getEquipArtProps(item.id).src}
+                    src={collectionArt('equip', item.id)}
                     alt={item.name}
                     className="item-art-img"
-                    style={{ filter: getEquipArtProps(item.id).filter }}
                     draggable={false}
                   />
                   <div className="item-name">{item.name}</div>
@@ -318,7 +306,7 @@ export function EquipAndSkillPanel({ engine, onMutate }: PanelProps) {
                     {rarity.name}
                   </div>
                   <img
-                    src={`/assets/icons/skill-${skill.id}.png`}
+                    src={collectionArt('skill', skill.id)}
                     alt={skill.name}
                     className="item-art-img"
                     draggable={false}
@@ -371,11 +359,7 @@ export function EquipAndSkillPanel({ engine, onMutate }: PanelProps) {
                   <div className="item-rarity-dot" style={{ background: rarity.color }}>
                     {rarity.name}
                   </div>
-                  {comp.spriteAsset ? (
-                    <img src={comp.spriteAsset} alt={comp.name} className="item-art-img" draggable={false} />
-                  ) : (
-                    <div className="item-emoji">{comp.icon}</div>
-                  )}
+                  <img src={collectionArt('companion', comp.id)} alt="" className="item-art-img" draggable={false} />
                   <div className="item-name">{comp.name}</div>
                   <div className="item-meta">
                     {st.unlocked ? `Lv.${st.level}` : '抽卡解锁'}
@@ -465,7 +449,7 @@ export function CompanionPanel({ engine, onMutate }: PanelProps) {
                 <div className="item-rarity-dot" style={{ background: rarity.color }}>
                   {rarity.name}
                 </div>
-                <div className="item-emoji">{comp.icon}</div>
+                <img src={collectionArt('companion', comp.id)} alt="" className="item-art-img" draggable={false} />
                 <div className="item-name">{comp.name}</div>
                 <div className="item-meta">
                   {st.unlocked ? `Lv.${st.level} · 攻速 ${(1 / comp.attackInterval).toFixed(1)}/s` : '抽卡解锁'}
@@ -500,9 +484,9 @@ interface GachaShopProps {
 }
 
 const POOL_CARDS: Array<{ pool: PoolType; title: string; subtitle: string; icon: string; accent: string }> = [
-  { pool: 'equip', title: '神兵装备池', subtitle: '武器 & 防具，双加成战力暴涨', icon: '⚔️', accent: '#f97316' },
-  { pool: 'skill', title: '奥义技能池', subtitle: '陨石 / 闪电 / 冰霜 / 狂暴 / 剧毒', icon: '🔥', accent: '#38bdf8' },
-  { pool: 'companion', title: '萌宠同伴池', subtitle: '赤焰小龙、雪鸮等 5 只萌宠助战', icon: '🐉', accent: '#22c55e' },
+  { pool: 'equip', title: '神兵装备池', subtitle: `武器与防具共 ${ALL_EQUIPS.length} 件`, icon: 'equip-wp_exotic', accent: '#f97316' },
+  { pool: 'skill', title: '奥义技能池', subtitle: `${SKILL_CATALOG.length} 个技能，搭配元素共鸣`, icon: 'skill-arcane_bolt', accent: '#38bdf8' },
+  { pool: 'companion', title: '萌宠同伴池', subtitle: `${COMPANION_CATALOG.length} 只同伴，搭配种族羁绊`, icon: 'comp-whelp_green', accent: '#22c55e' },
 ];
 
 export function GachaShopPanel({ engine, gems, onPull, onDailyFreePull, onMutate }: GachaShopProps) {
@@ -551,7 +535,7 @@ export function GachaShopPanel({ engine, gems, onPull, onDailyFreePull, onMutate
             <div key={card.pool} className="gacha-pool-card">
               <div className="gacha-pool-head">
                 <div className="gacha-pool-icon" style={{ background: card.accent }}>
-                  {card.icon}
+                  <img src={`/assets/icons/${card.icon}.png`} width={38} height={38} alt="" />
                 </div>
                 <div className="gacha-pool-info">
                   <div className="gacha-pool-title-row">
@@ -748,7 +732,7 @@ export function GachaResultModal({
                 {revealed ? (
                   <>
                     {r.isNew && <span className="new-badge">NEW</span>}
-                    <div className="gacha-cell-emoji">{r.icon}</div>
+                    <img className="gacha-cell-art" src={collectionArt(r.pool, r.id)} alt="" />
                     <div className="gacha-cell-name">{r.name}</div>
                     <div className="gacha-cell-rarity" style={{ color: rarity.color }}>
                       {rarity.name}
