@@ -8,7 +8,7 @@ import {
   RotateCcw,
   Volume2,
   VolumeX,
-} from 'lucide-react';
+} from './ui/GameIcons';
 import { isSupportedSave } from './core/SaveProtocol';
 import { soundFX } from './audio/SoundFX';
 import {
@@ -39,12 +39,13 @@ import {
 import { DungeonPanel, DungeonResultModal, SlimeRosterPanel } from './ui/MetaPanels';
 import { AchievementModal, AchievementModalTab } from './ui/AchievementModal';
 import { BattleAnalyticsModal } from './ui/BattleAnalyticsModal';
-import { ShopModal } from './ui/ShopModal';
+import { ShopModal, type ShopTab } from './ui/ShopModal';
+import { MinigameOverlay, type MinigameId } from './ui/minigames/MinigameOverlay';
 import { BigNumber } from './core/BigNumber';
 
 const SAVE_STORAGE_KEY = 'slime_adventure_save_v1';
 
-type BottomTab = 'stats' | 'slimes' | 'equip' | 'dungeons' | 'gacha';
+type BottomTab = 'stats' | 'slimes' | 'equip' | 'dungeons';
 
 const MemoSlimeRosterPanel = memo(
   ({ engine, onMutate }: { engine: BattleEngine; onMutate: (msg?: string) => void; syncKey: string }) => (
@@ -59,9 +60,16 @@ const MemoEquipAndSkillPanel = memo(
 );
 
 const MemoDungeonPanel = memo(
-  ({ engine, onMutate }: { engine: BattleEngine; onMutate: (msg?: string) => void; syncKey: string }) => (
-    <DungeonPanel engine={engine} onMutate={onMutate} />
-  )
+  ({
+    engine,
+    onMutate,
+    onOpenMinigame,
+  }: {
+    engine: BattleEngine;
+    onMutate: (msg?: string) => void;
+    onOpenMinigame: (id: MinigameId) => void;
+    syncKey: string;
+  }) => <DungeonPanel engine={engine} onMutate={onMutate} onOpenMinigame={onOpenMinigame} />
 );
 
 const MemoGachaShopPanel = memo(
@@ -118,6 +126,47 @@ function loadSavedData(): AnySaveData | null {
   }
 }
 
+function QuestChip({ quest, paused, onAction }: {
+  quest: BattleSnapshot['quest'];
+  paused: boolean;
+  onAction: () => void;
+}) {
+  const [mode, setMode] = useState<'preview' | 'closed' | 'open'>('preview');
+  const expanded = mode !== 'closed';
+
+  useEffect(() => {
+    if (paused || mode !== 'preview') return;
+    const timer = window.setTimeout(() => setMode('closed'), 5000);
+    return () => window.clearTimeout(timer);
+  }, [mode, paused]);
+
+  return (
+    <div className={`floating-quest-chip ${quest.completed ? 'completed' : ''}`}>
+      <button
+        type="button"
+        className="quest-toggle"
+        aria-expanded={expanded}
+        aria-label={`${expanded ? '收起' : '展开'}任务${quest.completed ? '，有奖励可领' : ''}`}
+        onClick={() => setMode(expanded ? 'closed' : 'open')}
+      >
+        <img src="/assets/icons/hud-trophy.png" alt="" />
+        {quest.completed && <span className="red-dot" />}
+      </button>
+      {expanded && (
+        <button type="button" className="quest-action" onClick={onAction}>
+          <span className="fq-text">{quest.title}</span>
+          <span className="fq-count">
+            {quest.completed ? '领取' : `${quest.progress}/${quest.target}`}
+          </span>
+          <span className="fq-reward">
+            <img src="/assets/icons/hud-gem.png" alt="钻石" />+{quest.gemReward}
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function App() {
   const engineRef = useRef<BattleEngine | null>(null);
   if (!engineRef.current) {
@@ -137,7 +186,9 @@ export function App() {
   const [muted, setMuted] = useState(false);
   const [bgmOn, setBgmOn] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [shopOpen, setShopOpen] = useState(false);
+  const [shopTab, setShopTab] = useState<ShopTab | null>(null);
+  const shopOpen = shopTab !== null;
+  const [activeMinigame, setActiveMinigame] = useState<MinigameId | null>(null);
   const [achievementModalTab, setAchievementModalTab] = useState<AchievementModalTab | null>(null);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [powerSave, setPowerSave] = useState(false);
@@ -206,8 +257,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    rendererRef.current?.setPowerSave(powerSave);
-  }, [powerSave]);
+    rendererRef.current?.setPowerSave(powerSave || shopOpen);
+  }, [powerSave, shopOpen]);
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -235,7 +286,7 @@ export function App() {
     ];
     const offUnlock = engine.events.on('featureUnlocked', ({ features }) => {
       const names = features.map((f) => f.name).join('、');
-      showToast(`🎉 新功能解锁：${names}！`);
+      showToast(`新功能解锁：${names}！`);
     });
     const offAch = engine.events.on('achievementUnlocked', ({ items }) => {
       if (!isFeatureUnlocked('achievements', engine.maxStageReached)) return;
@@ -380,7 +431,7 @@ export function App() {
           showToast(getFeatureRule('gacha').hint);
           return;
         }
-        setActiveTab('gacha');
+        setShopTab('gacha');
       } else if (quest.type === 'ENHANCE_ANY') {
         setActiveTab('equip');
       }
@@ -477,7 +528,7 @@ export function App() {
 
   return (
     <div className="app-viewport">
-      <div className="phone-shell">
+      <div className={shopOpen ? 'phone-shell shop-open' : 'phone-shell'}>
         {/* 沉浸式战斗主舞台（顶部资源、进度条、祝福圆标、引导任务全部以原生手游浮层叠加） */}
         <section className="stage-hero-area">
           <div ref={stageHostRef} className="stage-canvas-host" />
@@ -505,7 +556,7 @@ export function App() {
                     showToast(getFeatureRule('shop').hint);
                     return;
                   }
-                  setShopOpen(true);
+                  setShopTab(hasShopReward && !engine.shop.canClaimMonthlyCardDaily() ? 'pass' : 'featured');
                 }}
                 title="冒险商城"
               >
@@ -553,6 +604,7 @@ export function App() {
                   aria-label="系统设置"
                 >
                   <img src="/assets/icons/hud-settings.png" alt="" />
+                  <span>设置</span>
                 </button>
 
                 {settingsOpen && (
@@ -639,7 +691,7 @@ export function App() {
             </div>
           </header>
 
-          {/* 浮层 2：左上关卡/副本进度胶囊 */}
+          {/* 浮层 2：关卡进度、首领挑战与副本进度 */}
           <div className="floating-stage-pill">
             {isDungeonPhase ? (
               <div className="stage-capsule dungeon">
@@ -724,57 +776,48 @@ export function App() {
             </button>
           </div>
 
-          {/* 浮层 3：右上侧三大祝福精致滴胶微标（避让怪物路径） */}
-          <div className="floating-blessings">
-            {BLESSING_CATALOG.map((b) => {
-              const st = engine.meta.blessings[b.id];
-              const permanent = engine.shop.privileges.permanentBlessings;
-              const active = permanent || st.remainingSec > 0;
-              const mins = Math.ceil(st.remainingSec / 60);
-              const pct = Math.round((b.baseBonus + (st.level - 1) * b.perLevelBonus) * 100);
-              const label = { atk: '攻击', gold: '金币', aspd: '攻速' }[b.id];
-              const status = permanent ? '永久' : active ? `${mins}分` : label;
-              return (
-                <button
-                  key={b.id}
-                  type="button"
-                  className={`bless-orb ${active ? 'active' : ''}`}
-                  aria-label={`${b.name}，${label}增加${pct}%，${active ? status : '点击激活'}`}
-                  title={`${b.name} Lv.${st.level} · ${label} +${pct}%`}
-                  onClick={() => {
-                    engine.activateBlessing(b.id);
-                    const level = engine.meta.blessings[b.id].level;
-                    const bonus = Math.round((b.baseBonus + (level - 1) * b.perLevelBonus) * 100);
-                    refreshAndPersist(`${b.name} Lv.${level} · ${label} +${bonus}%`);
-                  }}
-                >
-                  <img src={`/assets/icons/hud-${b.id}.png`} alt="" draggable={false} />
-                  <span>{status}</span>
-                </button>
-              );
-            })}
+          <div className="stage-bottom-row">
+            <QuestChip
+              key={snapshot.quest.index}
+              quest={snapshot.quest}
+              paused={!!snapshot.pendingOfflineReward || powerSave || shopOpen}
+              onAction={handleClaimQuest}
+            />
+            <div className="floating-blessings">
+              {BLESSING_CATALOG.map((b) => {
+                const st = engine.meta.blessings[b.id];
+                const permanent = engine.shop.privileges.permanentBlessings;
+                const active = permanent || st.remainingSec > 0;
+                const mins = Math.ceil(st.remainingSec / 60);
+                const pct = Math.round((b.baseBonus + (st.level - 1) * b.perLevelBonus) * 100);
+                const label = { atk: '攻击', gold: '金币', aspd: '攻速' }[b.id];
+                const status = permanent ? '永久' : active ? `${mins}分` : label;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    className={`bless-orb ${active ? 'active' : ''}`}
+                    aria-label={`${b.name}，${label}增加${pct}%，${active ? status : '点击激活'}`}
+                    title={`${b.name} Lv.${st.level} · ${label} +${pct}%`}
+                    onClick={() => {
+                      engine.activateBlessing(b.id);
+                      const level = engine.meta.blessings[b.id].level;
+                      const bonus = Math.round((b.baseBonus + (level - 1) * b.perLevelBonus) * 100);
+                      refreshAndPersist(`${b.name} Lv.${level} · ${label} +${bonus}%`);
+                    }}
+                  >
+                    <img src={`/assets/icons/hud-${b.id}.png`} alt="" draggable={false} />
+                    <span>{status}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-
-          {/* 浮层 4：左下角悬浮任务小卡（不占纵向整行） */}
-          <button
-            type="button"
-            className={`floating-quest-chip ${snapshot.quest.completed ? 'completed' : ''}`}
-            onClick={handleClaimQuest}
-          >
-            <img src="/assets/icons/hud-trophy.png" alt="任务" />
-            <span className="fq-text">{snapshot.quest.title}</span>
-            <span className="fq-count">
-              {snapshot.quest.completed ? '领取' : `${snapshot.quest.progress}/${snapshot.quest.target}`}
-            </span>
-            <span className="fq-reward">
-              <img src="/assets/icons/hud-gem.png" alt="钻石" />+{snapshot.quest.gemReward}
-            </span>
-          </button>
 
           {battleNotice ? (
             <div role="status" className={`battle-notice ${isBossPhase ? 'boss' : ''}`}>{battleNotice}</div>
           ) : snapshot.rageActive && <div className="rage-badge">狂暴强化中</div>}
-          {toastMsg && <div role="status" className="stage-toast">{toastMsg}</div>}
+          {!shopOpen && toastMsg && <div role="status" className="stage-toast">{toastMsg}</div>}
           {powerSave && (
             <button
               type="button"
@@ -968,17 +1011,8 @@ export function App() {
             <MemoDungeonPanel
               engine={engine}
               onMutate={refreshAndPersist}
+              onOpenMinigame={setActiveMinigame}
               syncKey={`${panelRev}-${snapshot.gems}-${snapshot.crystals}-${snapshot.forks}`}
-            />
-          )}
-          {activeTab === 'gacha' && (
-            <MemoGachaShopPanel
-              engine={engine}
-              gems={snapshot.gems}
-              onPull={handlePullGacha}
-              onDailyFreePull={handleDailyFreePull}
-              onMutate={refreshAndPersist}
-              syncKey={`${panelRev}-${snapshot.gems}`}
             />
           )}
         </main>
@@ -1036,14 +1070,13 @@ export function App() {
           </button>
           <button
             type="button"
-            aria-current={activeTab === 'gacha' ? 'page' : undefined}
-            className={`tab-item ${activeTab === 'gacha' ? 'active' : ''}`}
+            className="tab-item"
             onClick={() => {
               if (!isFeatureUnlocked('gacha', snapshot.maxStageReached)) {
                 showToast(getFeatureRule('gacha').hint);
                 return;
               }
-              setActiveTab('gacha');
+              setShopTab('gacha');
             }}
           >
             {isFeatureUnlocked('gacha', snapshot.maxStageReached) && hasGachaDot && (
@@ -1056,6 +1089,30 @@ export function App() {
             <span>召唤</span>
           </button>
         </nav>
+
+        {shopTab && (
+          <ShopModal
+            engine={engine}
+            maxStageReached={snapshot.maxStageReached}
+            gems={snapshot.gems}
+            tab={shopTab}
+            onTabChange={(next) => next === 'gacha' || shopUnlocked
+              ? setShopTab(next)
+              : showToast(`到达 ${getFeatureRule('shop').requiredLabel} 解锁特惠、战令和充值`)}
+            onMutate={refreshAndPersist}
+            onClose={() => setShopTab(null)}
+          >
+            <MemoGachaShopPanel
+              engine={engine}
+              gems={snapshot.gems}
+              onPull={handlePullGacha}
+              onDailyFreePull={handleDailyFreePull}
+              onMutate={refreshAndPersist}
+              syncKey={`${panelRev}-${snapshot.gems}`}
+            />
+          </ShopModal>
+        )}
+        {shopOpen && toastMsg && <div role="status" className="stage-toast shop-toast">{toastMsg}</div>}
 
         {/* 抽卡结果弹窗 */}
         {gachaModal && (
@@ -1071,7 +1128,7 @@ export function App() {
             fastMode={engine.summon.fastMode}
             onPullAgain={handlePullGacha}
             onEnhancePool={handleEnhanceFromGacha}
-            onOpenShop={() => setShopOpen(true)}
+            onOpenShop={() => shopUnlocked ? setShopTab('gems') : showToast(getFeatureRule('shop').hint)}
             onMutate={refreshAndPersist}
             onClose={() => setGachaModal(null)}
           />
@@ -1085,16 +1142,6 @@ export function App() {
               engine.clearDungeonResult();
               refreshAndPersist();
             }}
-          />
-        )}
-
-        {/* 商业化商城验证弹窗 */}
-        {shopOpen && (
-          <ShopModal
-            engine={engine}
-            maxStageReached={snapshot.maxStageReached}
-            onMutate={refreshAndPersist}
-            onClose={() => setShopOpen(false)}
           />
         )}
 
@@ -1114,6 +1161,16 @@ export function App() {
             engine={engine}
             onClose={() => setAnalyticsOpen(false)}
             onNavigateTab={(tab) => setActiveTab(tab)}
+          />
+        )}
+
+        {/* 独立小游戏全屏页面 */}
+        {activeMinigame && (
+          <MinigameOverlay
+            id={activeMinigame}
+            engine={engine}
+            onMutate={refreshAndPersist}
+            onClose={() => setActiveMinigame(null)}
           />
         )}
 

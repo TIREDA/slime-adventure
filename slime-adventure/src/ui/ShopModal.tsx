@@ -1,3 +1,4 @@
+import { Check } from './GameIcons';
 import { useState } from 'react';
 import { AD_PLACEMENTS, AdPlacementId, MockAdAdapter } from '../core/AdSystem';
 import { BattleEngine } from '../core/BattleEngine';
@@ -6,28 +7,32 @@ import {
   EVENT_PASS_MILESTONES,
   SHOP_CATALOG,
   STAGE_PASS_TIERS,
-  ShopCategory,
+  type ShopCategory,
 } from '../data/shop';
 
+export type ShopTab = Exclude<ShopCategory, 'rescue'> | 'gacha';
+
+const shopTabs = [
+  ['gacha', '召唤'],
+  ['featured', '特惠特权'],
+  ['pass', '战令'],
+  ['gems', '钻石充值'],
+] as const;
+
 interface ShopModalProps {
+  tab: ShopTab;
+  onTabChange: (tab: ShopTab) => void;
+  gems: number;
+  children: React.ReactNode;
   engine: BattleEngine;
   maxStageReached: number;
   onMutate: (msg?: string) => void;
   onClose: () => void;
 }
 
-const PRODUCT_ART: Record<string, string> = {
-  first_charge_flame: 'slime-flame',
-  privilege_eternal: 'nav-summon',
-  monthly_card_30d: 'comp-chrono_spirit',
-  stage_pass_premium: 'hud-trophy',
-};
-
-export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopModalProps) {
-  const [tab, setTab] = useState<ShopCategory>(() =>
-    !engine.shop.canClaimMonthlyCardDaily() && engine.shop.hasClaimablePassOrMonthly(maxStageReached)
-      ? 'pass' : 'featured'
-  );
+export function ShopModal({
+  engine, maxStageReached, onMutate, onClose, tab, onTabChange, gems, children,
+}: ShopModalProps) {
   const [pendingOrder, setPendingOrder] = useState<PaymentOrder | null>(null);
   const [selectedPassTier, setSelectedPassTier] = useState<number>(1);
   const [passSubTab, setPassSubTab] = useState<'stage' | 'event'>('stage');
@@ -73,43 +78,28 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
   });
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal-card adventure-shop" role="dialog" aria-label="冒险商城"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3><img src="/assets/icons/hud-shop.png" width={34} alt="" />冒险商城 <small>模拟支付</small></h3>
-          <button type="button" className="mini-action-btn secondary" onClick={onClose}>
-            关闭
-          </button>
-        </div>
-
-        <div className="subtab-pills">
+    <section className="adventure-shop" aria-label="冒险商城">
+      <header className="shop-header">
+        <h3><img src="/assets/icons/hud-shop.png" width={34} alt="" />冒险商城</h3>
+        <div className="currency-pill gem"><img src="/assets/icons/hud-gem.png" alt="钻石" />{gems}</div>
+        <button type="button" className="mini-action-btn secondary" onClick={onClose}>返回</button>
+      </header>
+      <nav className="subtab-pills" aria-label="商城分类">
+        {shopTabs.map(([id, label]) => (
           <button
+            key={id}
             type="button"
-            className={`subtab-pill ${tab === 'featured' ? 'active' : ''}`}
-            onClick={() => setTab('featured')}
+            className={`subtab-pill ${tab === id ? 'active' : ''}`}
+            aria-current={tab === id ? 'page' : undefined}
+            onClick={() => onTabChange(id)}
           >
-            特惠与特权
+            {label}
           </button>
-          <button
-            type="button"
-            className={`subtab-pill ${tab === 'pass' ? 'active' : ''}`}
-            onClick={() => setTab('pass')}
-          >
-            推关战令
-          </button>
-          <button
-            type="button"
-            className={`subtab-pill ${tab === 'gems' ? 'active' : ''}`}
-            onClick={() => setTab('gems')}
-          >
-            钻石直充
-          </button>
-        </div>
-
-        <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, paddingRight: 2 }}>
+        ))}
+      </nav>
+      {tab === 'gacha' ? children : (
+        <div key={tab} className="shop-products">
+          <small>模拟支付 · 不会实际扣款</small>
           {/* 激活中的卡关破局包 */}
           {tab === 'featured' && activeRescue && (
             <div
@@ -270,7 +260,14 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
                 key={p.id}
                 className="shop-product"
               >
-                <img src={`/assets/icons/${PRODUCT_ART[p.id] ?? 'hud-gem'}.png`} width={40} alt="" />
+                <img
+                  src={`/assets/icons/shop-${p.category === 'pass' ? 'pass' : p.id}.png`}
+                  width={40}
+                  alt=""
+                  onError={({ currentTarget }) => {
+                    if (!currentTarget.src.endsWith('/hud-shop.png')) currentTarget.src = '/assets/icons/hud-shop.png';
+                  }}
+                />
                 <div className="shop-description">
                   <div style={{ fontSize: 13, fontWeight: 700 }}>
                     {p.name}
@@ -312,7 +309,7 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
                   }}
                 >
                   <strong>
-                    {m.stageLabel} {reached ? '✓' : '(未达)'}
+                    {m.stageLabel} {reached ? <Check /> : '(未达)'}
                     {m.premiumRewards.some(r => r.type === 'slime' && r.slimeId === 'mech') && <small> · 进阶送机甲</small>}
                   </strong>
                   <div style={{ display: 'flex', gap: 6 }}>
@@ -365,7 +362,7 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
                   }}
                 >
                   <strong>
-                    第 {m.tierIndex + 1} 档 · {m.requiredScore} 活动分 {reached ? '✓' : '(未达)'}
+                    第 {m.tierIndex + 1} 档 · {m.requiredScore} 活动分 {reached ? <Check /> : '(未达)'}
                   </strong>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
@@ -395,32 +392,32 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
               );
             })}
         </div>
+      )}
 
-        {/* 极简模拟支付确认弹窗 */}
-        {pendingOrder && (
-          <div className="modal-backdrop" onClick={() => setPendingOrder(null)}>
-            <div className="modal-card compact" onClick={(e) => e.stopPropagation()}>
-              <h4 style={{ margin: '0 0 6px' }}>模拟支付确认（测试版）</h4>
-              <p style={{ margin: '0 0 4px', fontSize: 12 }}>订单号：{pendingOrder.orderId}</p>
-              <p style={{ margin: '0 0 12px', fontSize: 13 }}>
-                商品：<strong>{pendingOrder.productName}</strong> · 金额：<strong>¥{pendingOrder.amountCny}</strong>
-              </p>
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="mini-action-btn secondary"
-                  onClick={() => void handleConfirmPay('cancelled')}
-                >
-                  取消支付
-                </button>
-                <button type="button" className="modal-confirm-btn" onClick={() => void handleConfirmPay('paid')}>
-                  模拟支付成功
-                </button>
-              </div>
+      {/* 极简模拟支付确认弹窗 */}
+      {pendingOrder && (
+        <div className="modal-backdrop" onClick={() => setPendingOrder(null)}>
+          <div className="modal-card compact" onClick={(e) => e.stopPropagation()}>
+            <h4 style={{ margin: '0 0 6px' }}>模拟支付确认（测试版）</h4>
+            <p style={{ margin: '0 0 4px', fontSize: 12 }}>订单号：{pendingOrder.orderId}</p>
+            <p style={{ margin: '0 0 12px', fontSize: 13 }}>
+              商品：<strong>{pendingOrder.productName}</strong> · 金额：<strong>¥{pendingOrder.amountCny}</strong>
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="mini-action-btn secondary"
+                onClick={() => void handleConfirmPay('cancelled')}
+              >
+                取消支付
+              </button>
+              <button type="button" className="modal-confirm-btn" onClick={() => void handleConfirmPay('paid')}>
+                模拟支付成功
+              </button>
             </div>
           </div>
-        )}
-      </div>
-    </div>
+        </div>
+      )}
+    </section>
   );
 }

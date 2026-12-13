@@ -58,7 +58,6 @@ export interface DropRateEntry {
 export interface GachaPullResult {
   id: string;
   name: string;
-  icon: string;
   rarity: RarityId;
   pool: PoolType;
   isNew: boolean;
@@ -466,7 +465,6 @@ export class CollectionSystem {
       results.push({
         id: picked.id,
         name: picked.name,
-        icon: picked.icon,
         rarity: picked.rarity,
         pool,
         isNew,

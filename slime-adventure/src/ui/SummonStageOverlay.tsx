@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Sparkles } from './GameIcons';
 import { soundFX } from '../audio/SoundFX';
 import { GachaPullResult, SummonAnimationTier } from '../core/CollectionSystem';
 import { RARITY_MAP } from '../data/catalog';
@@ -84,7 +84,7 @@ export function SummonStageOverlay({ tier, featured, onComplete }: SummonStageOv
           if (skipUnlocked) onComplete();
         }}
       >
-        {skipUnlocked ? '跳过演出 ▸' : '高能出货中…'}
+        {skipUnlocked ? '跳过演出' : '高能出货中…'}
       </button>
 
       {/* 核心登场区域 */}
@@ -112,8 +112,8 @@ export function SummonStageOverlay({ tier, featured, onComplete }: SummonStageOv
               {featured.name}
             </div>
             <div className="summon-featured-tags">
-              {featured.isAncient && <span className="summon-tag ancient">✨ 太古变异</span>}
-              {featured.isWishlistHit && <span className="summon-tag wishlist">★ 心愿单命中</span>}
+              {featured.isAncient && <span className="summon-tag ancient"><Sparkles /> 太古变异</span>}
+              {featured.isWishlistHit && <span className="summon-tag wishlist"><Sparkles /> 心愿单命中</span>}
               {featured.isNew && <span className="summon-tag new">NEW</span>}
             </div>
             {skipUnlocked && <div className="summon-tap-continue">轻触任意处查看全部结果</div>}

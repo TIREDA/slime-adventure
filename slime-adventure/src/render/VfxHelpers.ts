@@ -34,7 +34,7 @@ export class VfxObjectPools {
     const style = isCrit ? CRIT_DAMAGE_STYLE : NORMAL_DAMAGE_STYLE;
     const text = this.textPool.pop();
     if (text) {
-      text.text = isCrit ? `★ ${label}!` : label;
+      text.text = isCrit ? `${label}!` : label;
       text.style = style;
       text.alpha = 1;
       text.scale.set(isCrit ? 1.7 : 1);
@@ -42,7 +42,7 @@ export class VfxObjectPools {
       return text;
     }
     const created = new Text({
-      text: isCrit ? `★ ${label}!` : label,
+      text: isCrit ? `${label}!` : label,
       style,
     });
     created.anchor.set(0.5);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bomb, Dices, Hammer, Lock, Pickaxe, RefreshCw, Sparkles, Unlock } from 'lucide-react';
+import { Bomb, Chest, Crystal, Dices, Drill, Flask, Fork, Gem, Lock, Ore, Pickaxe, RefreshCw, Rock, Sparkles, Unlock } from './GameIcons';
 import { BattleEngine } from '../core/BattleEngine';
 import {
   MineCellKind,
@@ -51,7 +51,7 @@ export function RelicPanel({ engine, onMutate }: EndgamePanelProps) {
                   >
                     {equipped && <span className="equip-tag">生效中</span>}
                     <div className="relic-top">
-                      <span className="relic-icon">{def.icon}</span>
+                      <img className="relic-icon" src={`/assets/icons/${def.id}.png`} alt="" />
                       <div>
                         <div className="relic-name">{def.name}</div>
                         <div className="relic-lv" style={{ color: evo.color }}>
@@ -72,7 +72,7 @@ export function RelicPanel({ engine, onMutate }: EndgamePanelProps) {
                         onMutate(res.msg);
                       }}
                     >
-                      {unlocked ? `升级 🍴${cost}` : `解锁 🍴${cost}`}
+                      {unlocked ? '升级' : '解锁'} <Fork />{cost}
                     </button>
                   </div>
                 );
@@ -108,7 +108,7 @@ export function TraitsPanel({ engine, onMutate }: EndgamePanelProps) {
               onMutate(engine.switchTraitPreset(i as 0 | 1).msg);
             }}
           >
-            方案 {i + 1}{i === 1 && !preset2Open ? ' 🔒' : ''}
+            方案 {i + 1}{i === 1 && !preset2Open ? <Lock size={12} aria-label="未解锁" /> : null}
           </button>
         ))}
         <span className="trait-color-label">
@@ -188,26 +188,11 @@ export function TraitsPanel({ engine, onMutate }: EndgamePanelProps) {
   );
 }
 
-function getMineCellEmoji(kind: MineCellKind): string {
-  switch (kind) {
-    case 'ore':
-      return '🪨';
-    case 'crystal':
-      return '💎';
-    case 'fork':
-      return '🍴';
-    case 'trait':
-      return '🎲';
-    case 'gem':
-      return '💠';
-    case 'chest':
-      return '🧰';
-    case 'rock':
-      return '⛰️';
-    default:
-      return '';
-  }
-}
+const mineArt = {
+  dirt: [null, '泥土'], rock: [Rock, '岩石'], ore: [Ore, '蓝矿石'],
+  crystal: [Crystal, '水晶'], fork: [Fork, '叉子'], trait: [Dices, '特性点'],
+  gem: [Gem, '钻石'], chest: [Chest, '宝箱'],
+} satisfies Record<MineCellKind, [typeof Ore | null, string]>;
 
 export function MiningAndResearchPanel({ engine, onMutate }: EndgamePanelProps) {
   const [mode, setMode] = useState<'mine' | 'research'>('mine');
@@ -223,14 +208,14 @@ export function MiningAndResearchPanel({ engine, onMutate }: EndgamePanelProps) 
             className={`subtab-pill ${mode === 'mine' ? 'active' : ''}`}
             onClick={() => setMode('mine')}
           >
-            ⛏️ 地下挖矿 (第{eg.mineDepth}层)
+            <Pickaxe /> 地下挖矿 (第{eg.mineDepth}层)
           </button>
           <button
             type="button"
             className={`subtab-pill ${mode === 'research' ? 'active' : ''}`}
             onClick={() => setMode('research')}
           >
-            🧪 科研树 (🪨{eg.ore})
+            <Flask /> 科研树 (<Ore />{eg.ore})
           </button>
         </div>
 
@@ -271,25 +256,27 @@ export function MiningAndResearchPanel({ engine, onMutate }: EndgamePanelProps) 
               className={`mine-tool-btn ${tool === 'drill' ? 'active' : ''}`}
               onClick={() => setTool('drill')}
             >
-              <Hammer size={14} /> 纵列钻 ({eg.drills})
+              <Drill size={14} /> 纵列钻 ({eg.drills})
             </button>
           </div>
 
           <div className="mine-grid">
             {eg.mineCells.map((cell) => {
+              const [CellIcon, name] = mineArt[cell.kind];
               const diggable = tool !== 'pickaxe' || eg.isCellDiggable(cell);
               return (
                 <button
                   key={`${cell.row}-${cell.col}`}
                   type="button"
                   className={`mine-cell ${cell.dug ? 'dug' : ''} ${!cell.dug && diggable ? 'diggable' : ''} kind-${cell.kind}`}
+                  aria-label={cell.dug ? '已挖掘' : diggable ? name : '未探明'}
                   disabled={cell.dug}
                   onClick={() => {
                     const res = engine.digMineCell(cell.row, cell.col, tool);
                     onMutate(res.msg);
                   }}
                 >
-                  {!cell.dug && (diggable ? getMineCellEmoji(cell.kind) : '')}
+                  {!cell.dug && diggable && CellIcon && <CellIcon size={23} />}
                 </button>
               );
             })}
@@ -303,7 +290,7 @@ export function MiningAndResearchPanel({ engine, onMutate }: EndgamePanelProps) 
             const maxed = lv >= def.maxLevel;
             return (
               <div key={def.id} className="research-card">
-                <div className="research-icon">{def.icon}</div>
+                <img className="research-icon" src={`/assets/icons/${def.id}.png`} alt="" />
                 <div className="research-info">
                   <div className="research-head">
                     <span className="research-name">{def.name}</span>
@@ -322,7 +309,7 @@ export function MiningAndResearchPanel({ engine, onMutate }: EndgamePanelProps) 
                     onMutate(res.msg);
                   }}
                 >
-                  {maxed ? '已满级' : `研究 🪨${cost}`}
+                  {maxed ? '已满级' : <>研究 <Ore />{cost}</>}
                 </button>
               </div>
             );
@@ -341,9 +328,9 @@ export function VillagePanel({ engine, onMutate }: EndgamePanelProps) {
     <div className="panel-scroll">
       <div className="village-banner">
         <div>
-          <div className="village-banner-title">🏡 史莱姆战利品村落</div>
+          <div className="village-banner-title">史莱姆战利品村落</div>
           <div className="village-banner-sub">
-            已累计挂机 {pending.minutes} 分钟（蓝矿石 🪨{eg.ore}）
+            已累计挂机 {pending.minutes} 分钟（蓝矿石 <Ore />{eg.ore}）
           </div>
         </div>
         <button
@@ -364,7 +351,7 @@ export function VillagePanel({ engine, onMutate }: EndgamePanelProps) {
         const cost = Math.floor(b.upgradeOreCost * Math.pow(1.4, lv - 1));
         return (
           <div key={b.id} className="research-card">
-            <div className="research-icon">{b.icon}</div>
+            <img className="research-icon" src={`/assets/icons/${b.id}.png`} alt="" />
             <div className="research-info">
               <div className="research-head">
                 <span className="research-name">{b.name}</span>
@@ -381,7 +368,7 @@ export function VillagePanel({ engine, onMutate }: EndgamePanelProps) {
                 onMutate(res.msg);
               }}
             >
-              扩建 🪨{cost}
+              扩建 <Ore />{cost}
             </button>
           </div>
         );

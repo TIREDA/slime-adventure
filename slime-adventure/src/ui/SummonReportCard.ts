@@ -110,7 +110,7 @@ export async function generateSummonReportCard(params: {
 
   // 品质印章
   const stampText = top.isAncient
-    ? `✨ 太古变异 · ${rarity.name}`
+    ? `太古变异 · ${rarity.name}`
     : `${rarity.name}出货`;
   ctx.fillStyle = top.isAncient ? '#f9a8d4' : rarity.color;
   ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
@@ -123,7 +123,7 @@ export async function generateSummonReportCard(params: {
   } else {
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 42px system-ui, sans-serif';
-    ctx.fillText('★', W / 2, 390);
+    ctx.fillText(POOL_LABELS[pool], W / 2, 390);
   }
 
   // 名称与标签
@@ -132,7 +132,7 @@ export async function generateSummonReportCard(params: {
   ctx.fillText(top.name, W / 2, 535);
 
   const badges: string[] = [];
-  if (top.isWishlistHit) badges.push('★ 心愿单命中');
+  if (top.isWishlistHit) badges.push('心愿单命中');
   if (top.isNew) badges.push('图鉴新解锁');
   if (top.isFakeout) badges.push('伪装反转蜕变');
   if (badges.length > 0) {

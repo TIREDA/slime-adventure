@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Coins, Download, Gem, Gift, Sparkles, Wand2 } from 'lucide-react';
+import { Check, Coins, Download, Gem, Gift, Stone, Sparkles, Wand2 } from './GameIcons';
 import { soundFX } from '../audio/SoundFX';
 import { BattleEngine, OfflineRewardInfo } from '../core/BattleEngine';
 import {
@@ -65,8 +65,8 @@ function AffixDetail({ engine, category, selectedId, onMutate }: AffixDetailProp
   return (
     <div className="affix-detail" style={{ gridColumn: '1 / -1', padding: 8, border: '1px dashed #a8956f', borderRadius: 8 }}>
       <div className="item-name">
-        {def.name} · 副词条 {st.isAncient ? '✨太古' : ''}
-        <span style={{ float: 'right' }}>重铸石 💎{col.reforgeStones}</span>
+        {def.name} · 副词条 {st.isAncient ? '太古' : ''}
+        <span style={{ float: 'right' }}>重铸石 <Stone size={13} aria-label="重铸石" />{col.reforgeStones}</span>
       </div>
       {slots === 0 ? (
         <div className="item-meta">蓝阶及以上才有副词条槽位</div>
@@ -102,7 +102,7 @@ function AffixDetail({ engine, category, selectedId, onMutate }: AffixDetailProp
               onMutate(res.msg);
             }}
           >
-            重铸（💎{col.getReforgeCost(locked.length)}）
+            重铸（<Stone size={13} aria-label="重铸石" />{col.getReforgeCost(locked.length)}）
           </button>
           {equippedId && equippedId !== id && (
             <button
@@ -113,7 +113,7 @@ function AffixDetail({ engine, category, selectedId, onMutate }: AffixDetailProp
                 onMutate(res.msg);
               }}
             >
-              萃取至已装备（💎3）
+              萃取至已装备（<Stone size={13} aria-label="重铸石" />3）
             </button>
           )}
         </>
@@ -496,7 +496,7 @@ export function GachaShopPanel({ engine, gems, onPull, onDailyFreePull, onMutate
       <div className="panel-toolbar">
         <div className="panel-title">
           <Sparkles size={16} color="#eab308" />
-          奇幻召唤商店
+          奇幻召唤
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
@@ -509,10 +509,6 @@ export function GachaShopPanel({ engine, gems, onPull, onDailyFreePull, onMutate
           >
             极速:{engine.summon.fastMode ? '开' : '关'}
           </button>
-          <div className="shop-gem-pill">
-            <Gem size={13} />
-            {gems}
-          </div>
         </div>
       </div>
 
@@ -560,8 +556,8 @@ export function GachaShopPanel({ engine, gems, onPull, onDailyFreePull, onMutate
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 6 }}>
-                <label style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  心愿单:
+                <label className="summon-wishlist">
+                  心愿单
                   <select
                     disabled={!wishlistUnlocked}
                     value={meta.wishlistItemId ?? ''}
@@ -913,14 +909,14 @@ export function GachaResultModal({
                           <>
                             {(r.isNew || r.isAncient) && (
                               <span className={`new-badge ${r.isAncient ? 'ancient' : ''}`}>
-                                {r.isAncient ? '✨太古' : '新'}
+                                {r.isAncient ? '太古' : '新'}
                               </span>
                             )}
                             <img className="gacha-cell-art" src={collectionArt(r.pool, r.id)} alt="" />
                             <div className="gacha-cell-name">{r.name}</div>
                             <div className="gacha-cell-rarity" style={{ color: rarity.color }}>
                               {rarity.name}
-                              {r.isWishlistHit ? ' ★' : ''}
+                              {r.isWishlistHit ? ' 心愿' : ''}
                             </div>
                           </>
                         )
@@ -942,7 +938,7 @@ export function GachaResultModal({
                     return (
                       <div key={item.id} className="summon-affix-compare-card">
                         <div className="summon-affix-compare-title">
-                          <span>✨ {item.name} · 副词条对比</span>
+                          <span><Sparkles /> {item.name} · 副词条对比</span>
                           <span className="summon-affix-score">
                             现 {oldScore} → 新 <b>{newScore}</b>
                           </span>
@@ -995,7 +991,7 @@ export function GachaResultModal({
                 disabled={reportBusy}
                 onClick={handleGenerateReport}
               >
-                {reportBusy ? '生成中…' : '✨ 欧皇战报'}
+                {reportBusy ? '生成中…' : <> <Sparkles /> 欧皇战报</>}
               </button>
             )}
 

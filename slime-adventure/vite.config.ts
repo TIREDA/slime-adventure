@@ -16,7 +16,6 @@ export default defineConfig({
           if (id.includes('react-dom') || id.includes('/react/') || id.includes('\\react\\')) {
             return 'vendor-react';
           }
-          if (id.includes('lucide-react')) return 'vendor-icons';
         },
       },
     },

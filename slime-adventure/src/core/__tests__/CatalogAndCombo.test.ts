@@ -45,12 +45,12 @@ describe('P3 184 件完整图鉴、元素 Combo 与同伴进化/合体奥义', (
     for (const s of game.activeSkills) s.remaining = 0;
     game.castSkill('rage');
     game.castSkill('barrage');
-    expect(labels).toContain('🌀 无限弹幕 x2!');
+    expect(labels).toContain('无限弹幕 x2!');
 
     // 2. 冰 + 雷 = 超导碎裂
     game.castSkill('frost');
     game.castSkill('lightning');
-    expect(labels).toContain('⚡ 超导碎裂!');
+    expect(labels).toContain('超导碎裂!');
 
     // 3. 火 + 冰 = 极温融化 & 毒 + 火 = 剧毒引爆
     game.castSkill('poison');
@@ -78,6 +78,6 @@ describe('P3 184 件完整图鉴、元素 Combo 与同伴进化/合体奥义', (
     game.events.on('relicProc', (e) => labels.push(e.label));
 
     for (let i = 0; i < 155; i++) game.tick(0.1);
-    expect(labels).toContain('🔥 百鸟朝凤!');
+    expect(labels).toContain('百鸟朝凤!');
   });
 });
