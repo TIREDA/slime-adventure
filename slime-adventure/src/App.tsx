@@ -26,7 +26,7 @@ import {
   SkillId,
 } from './core/BattleEngine';
 import { getFeatureRule, isFeatureUnlocked } from './core/UnlockSystem';
-import { GachaPullResult } from './core/CollectionSystem';
+import { SummonBatchSummary } from './core/CollectionSystem';
 import {
   BuyMode,
   STAT_DEFINITIONS,
@@ -74,12 +74,24 @@ const MemoGachaShopPanel = memo(
     engine,
     gems,
     onPull,
+    onDailyFreePull,
+    onMutate,
   }: {
     engine: BattleEngine;
     gems: number;
-    onPull: (pool: PoolType, pulls: 11 | 35) => void;
+    onPull: (pool: PoolType, pulls: 1 | 11 | 35) => void;
+    onDailyFreePull: (pool: PoolType) => void;
+    onMutate: (msg?: string) => void;
     syncKey: string;
-  }) => <GachaShopPanel engine={engine} gems={gems} onPull={onPull} />
+  }) => (
+    <GachaShopPanel
+      engine={engine}
+      gems={gems}
+      onPull={onPull}
+      onDailyFreePull={onDailyFreePull}
+      onMutate={onMutate}
+    />
+  )
 );
 
 function encodeSaveBase64(raw: string): string {
@@ -142,7 +154,7 @@ export function App() {
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveCodeInput, setSaveCodeInput] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [gachaModal, setGachaModal] = useState<{ pool: PoolType; results: GachaPullResult[] } | null>(null);
+  const [gachaModal, setGachaModal] = useState<SummonBatchSummary | null>(null);
   const [panelRev, setPanelRev] = useState(0);
 
   const showToast = useCallback((msg?: string) => {
@@ -335,19 +347,49 @@ export function App() {
   };
 
   const handlePullGacha = useCallback(
-    (pool: PoolType, pulls: 11 | 35) => {
+    (pool: PoolType, pulls: 1 | 11 | 35) => {
       const engine = engineRef.current;
       if (!engine) return;
-      const results = engine.pullGacha(pool, pulls);
-      if (!results) {
-        showToast('钻石不足，推关、打副本或领任务可得钻石');
+      const summary = engine.pullGachaDetailed(pool, pulls);
+      if (!summary) {
+        showToast('钻石不足，推关、打副本、领任务或去商城补给');
         return;
       }
       soundFX.playUpgrade();
-      setGachaModal({ pool, results });
+      setGachaModal(summary);
       refreshAndPersist();
     },
     [refreshAndPersist, showToast]
+  );
+
+  const handleDailyFreePull = useCallback(
+    (pool: PoolType) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const summary = engine.pullDailyFreeGacha(pool);
+      if (!summary) {
+        showToast('今日该卡池免费抽已用完');
+        return;
+      }
+      soundFX.playUpgrade();
+      setGachaModal(summary);
+      refreshAndPersist();
+    },
+    [refreshAndPersist, showToast]
+  );
+
+  const handleEnhanceFromGacha = useCallback(
+    (pool: PoolType) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const res = engine.enhancePool(pool);
+      if (res.upgradedLevels === 0 && res.mergedCount === 0) {
+        refreshAndPersist('暂无可升级或 5 合 1 合成的条目');
+      } else {
+        refreshAndPersist(`一键强化完成：升 ${res.upgradedLevels} 级，5合1合成 ${res.mergedCount} 件！`);
+      }
+    },
+    [refreshAndPersist]
   );
 
   const handleClaimOffline = () => {
@@ -773,6 +815,8 @@ export function App() {
               engine={engine}
               gems={snapshot.gems}
               onPull={handlePullGacha}
+              onDailyFreePull={handleDailyFreePull}
+              onMutate={refreshAndPersist}
               syncKey={`${panelRev}-${snapshot.gems}`}
             />
           )}
@@ -852,10 +896,14 @@ export function App() {
         {/* 抽卡结果弹窗 */}
         {gachaModal && (
           <GachaResultModal
-            results={gachaModal.results}
+            results={gachaModal.items}
             pool={gachaModal.pool}
             gems={snapshot.gems}
+            animationTier={gachaModal.animationTier}
+            hasFakeout={gachaModal.hasFakeout}
+            fastMode={engine.summon.fastMode}
             onPullAgain={handlePullGacha}
+            onEnhancePool={handleEnhanceFromGacha}
             onClose={() => setGachaModal(null)}
           />
         )}

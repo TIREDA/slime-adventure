@@ -2,12 +2,19 @@ import { useEffect, useState } from 'react';
 import { Check, Coins, Gem, Gift, Sparkles, Wand2 } from 'lucide-react';
 import { soundFX } from '../audio/SoundFX';
 import { BattleEngine, OfflineRewardInfo } from '../core/BattleEngine';
-import { GachaPullResult, getLevelUpRequirement, getScaledBonus } from '../core/CollectionSystem';
+import {
+  GachaPullResult,
+  SummonAnimationTier,
+  getLevelUpRequirement,
+  getPoolDropTable,
+  getPoolWishlistCandidates,
+  getScaledBonus,
+} from '../core/CollectionSystem';
+import { SUMMON_PITY_LEGEND, SUMMON_PITY_MYTHIC, SUMMON_WISHLIST_UNLOCK_LEVEL } from '../core/SummonSystem';
 import {
   ARMOR_CATALOG,
   COMPANION_CATALOG,
   GACHA_COST_11,
-  GACHA_COST_35,
   MAX_COMPANION_SLOTS,
   PoolType,
   RARITY_MAP,
@@ -395,7 +402,9 @@ export function CompanionPanel({ engine, onMutate }: PanelProps) {
 interface GachaShopProps {
   engine: BattleEngine;
   gems: number;
-  onPull: (pool: PoolType, pulls: 11 | 35) => void;
+  onPull: (pool: PoolType, pulls: 1 | 11 | 35) => void;
+  onDailyFreePull: (pool: PoolType) => void;
+  onMutate: (msg?: string) => void;
 }
 
 const POOL_CARDS: Array<{ pool: PoolType; title: string; subtitle: string; icon: string; accent: string }> = [
@@ -404,7 +413,10 @@ const POOL_CARDS: Array<{ pool: PoolType; title: string; subtitle: string; icon:
   { pool: 'companion', title: '萌宠同伴池', subtitle: '赤焰小龙、雪鸮等 5 只萌宠助战', icon: '🐉', accent: '#22c55e' },
 ];
 
-export function GachaShopPanel({ engine, gems, onPull }: GachaShopProps) {
+export function GachaShopPanel({ engine, gems, onPull, onDailyFreePull, onMutate }: GachaShopProps) {
+  const [ratePool, setRatePool] = useState<PoolType | null>(null);
+  const dayKey = engine.shop.getCurrentDayKey();
+
   return (
     <div className="subpanel-wrap">
       <div className="panel-toolbar">
@@ -412,15 +424,34 @@ export function GachaShopPanel({ engine, gems, onPull }: GachaShopProps) {
           <Sparkles size={16} color="#eab308" />
           奇幻召唤商店
         </div>
-        <div className="shop-gem-pill">
-          <Gem size={13} />
-          {gems}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            type="button"
+            className={`mini-action-btn ${engine.summon.fastMode ? 'primary' : 'secondary'}`}
+            onClick={() => {
+              const on = engine.toggleSummonFastMode();
+              onMutate(on ? '已开启极速翻牌（保留金/红/彩高光）' : '已关闭极速翻牌');
+            }}
+          >
+            极速:{engine.summon.fastMode ? '开' : '关'}
+          </button>
+          <div className="shop-gem-pill">
+            <Gem size={13} />
+            {gems}
+          </div>
         </div>
       </div>
 
       <div className="panel-scroll">
         {POOL_CARDS.map((card) => {
           const st = engine.collection.pools[card.pool];
+          const meta = engine.summon.getPoolMeta(card.pool);
+          const tickets = engine.summon.tickets[card.pool];
+          const cost11 = engine.summon.calculatePullCost(card.pool, 11);
+          const cost35 = engine.summon.calculatePullCost(card.pool, 35);
+          const canFree = engine.summon.canClaimDailyFreePull(card.pool, dayKey);
+          const wishlistCandidates = getPoolWishlistCandidates(card.pool);
+          const wishlistUnlocked = st.level >= SUMMON_WISHLIST_UNLOCK_LEVEL;
           const expReq = getGachaExpRequired(st.level);
           const pct = st.level >= 10 ? 100 : Math.min(100, (st.exp / expReq) * 100);
 
@@ -434,8 +465,19 @@ export function GachaShopPanel({ engine, gems, onPull }: GachaShopProps) {
                   <div className="gacha-pool-title-row">
                     <span className="gacha-pool-title">{card.title}</span>
                     <span className="gacha-lv-badge">召唤 Lv.{st.level}</span>
+                    <button
+                      type="button"
+                      className="mini-action-btn secondary"
+                      style={{ marginLeft: 'auto', padding: '2px 6px', fontSize: 11 }}
+                      onClick={() => setRatePool(card.pool)}
+                    >
+                      概率
+                    </button>
                   </div>
-                  <div className="gacha-pool-sub">{card.subtitle}</div>
+                  <div className="gacha-pool-sub">
+                    券 {tickets} · 金保底 {meta.pityLegend}/{SUMMON_PITY_LEGEND} · 红保底 {meta.pityMythic}/
+                    {SUMMON_PITY_MYTHIC}
+                  </div>
                   <div className="gacha-exp-bar">
                     <div className="gacha-exp-fill" style={{ width: `${pct}%` }} />
                     <span>{st.level >= 10 ? 'MAX 最高概率' : `升级经验 ${st.exp}/${expReq}`}</span>
@@ -443,27 +485,63 @@ export function GachaShopPanel({ engine, gems, onPull }: GachaShopProps) {
                 </div>
               </div>
 
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 6 }}>
+                <label style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  心愿单:
+                  <select
+                    disabled={!wishlistUnlocked}
+                    value={meta.wishlistItemId ?? ''}
+                    style={{ fontSize: 11, padding: '2px 4px', borderRadius: 6 }}
+                    onChange={(e) => {
+                      const val = e.target.value || null;
+                      const res = engine.setSummonWishlist(card.pool, val);
+                      onMutate(res.msg);
+                    }}
+                  >
+                    <option value="">
+                      {wishlistUnlocked ? '未指定（可选 ×2 权重）' : `Lv.${SUMMON_WISHLIST_UNLOCK_LEVEL} 解锁`}
+                    </option>
+                    {wishlistCandidates.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        [{RARITY_MAP[c.rarity].name}] {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  className="mini-action-btn secondary"
+                  disabled={!canFree}
+                  onClick={() => onDailyFreePull(card.pool)}
+                >
+                  {canFree ? '每日免费 1 抽' : '今日已免抽'}
+                </button>
+              </div>
+
               <div className="gacha-btn-row">
                 <button
                   type="button"
                   className="gacha-pull-btn"
-                  disabled={gems < GACHA_COST_11}
+                  disabled={gems < cost11.gemCost}
                   onClick={() => onPull(card.pool, 11)}
                 >
                   <span>召唤 11 次</span>
                   <span className="gacha-cost">
-                    <Gem size={12} /> {GACHA_COST_11}
+                    {cost11.usedTickets > 0 ? `券${cost11.usedTickets}+` : ''}
+                    <Gem size={12} /> {cost11.gemCost}
                   </span>
                 </button>
                 <button
                   type="button"
                   className="gacha-pull-btn mega"
-                  disabled={gems < GACHA_COST_35}
+                  disabled={gems < cost35.gemCost}
                   onClick={() => onPull(card.pool, 35)}
                 >
                   <span>召唤 35 次</span>
                   <span className="gacha-cost">
-                    <Gem size={12} /> {GACHA_COST_35}
+                    {cost35.usedTickets > 0 ? `券${cost35.usedTickets}+` : ''}
+                    <Gem size={12} /> {cost35.gemCost}
                   </span>
                 </button>
               </div>
@@ -471,6 +549,28 @@ export function GachaShopPanel({ engine, gems, onPull }: GachaShopProps) {
           );
         })}
       </div>
+
+      {/* 极简概率公示弹窗 */}
+      {ratePool && (
+        <div className="modal-backdrop" onClick={() => setRatePool(null)}>
+          <div className="modal-card compact" onClick={(e) => e.stopPropagation()}>
+            <h4 style={{ margin: '0 0 8px' }}>
+              概率公示 · Lv.{engine.collection.pools[ratePool].level}
+            </h4>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, marginBottom: 10 }}>
+              {getPoolDropTable(ratePool, engine.collection.pools[ratePool].level).map((row) => (
+                <div key={row.rarity} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: row.color, fontWeight: 700 }}>{row.name}</span>
+                  <span>{(row.probability * 100).toFixed(2)}%</span>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="modal-confirm-btn full" onClick={() => setRatePool(null)}>
+              关闭
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -479,18 +579,31 @@ export function GachaResultModal({
   results,
   pool,
   gems,
+  animationTier,
+  hasFakeout,
+  fastMode,
   onPullAgain,
+  onEnhancePool,
   onClose,
 }: {
   results: GachaPullResult[];
   pool: PoolType;
   gems: number;
+  animationTier?: SummonAnimationTier;
+  hasFakeout?: boolean;
+  fastMode?: boolean;
   onPullAgain: (pool: PoolType, pulls: 11 | 35) => void;
+  onEnhancePool: (pool: PoolType) => void;
   onClose: () => void;
 }) {
   const [revealedCount, setRevealedCount] = useState(0);
 
   useEffect(() => {
+    // 极速模式下常规出货直接一步展示，保留金/红/彩高光节奏
+    if (fastMode && (!animationTier || animationTier === 'normal')) {
+      setRevealedCount(results.length);
+      return;
+    }
     setRevealedCount(0);
     let current = 0;
     const stepMs = results.length > 15 ? 36 : 72;
@@ -513,13 +626,17 @@ export function GachaResultModal({
     }, 240);
 
     return () => window.clearTimeout(startTimer);
-  }, [results]);
+  }, [results, fastMode, animationTier]);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h3>✨ 召唤结果（共 {results.length} 件）</h3>
+          <h3>
+            ✨ 召唤结果（共 {results.length} 件）
+            {animationTier && animationTier !== 'normal' ? ` [${animationTier.toUpperCase()}]` : ''}
+            {hasFakeout ? ' [FAKE-OUT]' : ''}
+          </h3>
         </div>
         <div className="gacha-result-grid">
           {results.map((r, idx) => {
@@ -543,6 +660,7 @@ export function GachaResultModal({
                     <div className="gacha-cell-name">{r.name}</div>
                     <div className="gacha-cell-rarity" style={{ color: rarity.color }}>
                       {rarity.name}
+                      {r.isWishlistHit ? ' ★' : ''}
                     </div>
                   </>
                 ) : (
@@ -553,6 +671,9 @@ export function GachaResultModal({
           })}
         </div>
         <div className="modal-footer">
+          <button type="button" className="mini-action-btn secondary" onClick={() => onEnhancePool(pool)}>
+            一键 5 合 1
+          </button>
           <button
             type="button"
             className="gacha-pull-btn"

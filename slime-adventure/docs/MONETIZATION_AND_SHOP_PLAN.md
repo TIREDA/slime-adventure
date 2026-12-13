@@ -101,10 +101,10 @@
 
 ---
 
-## 五、后续开发实施任务清单（引擎优先）
+## 五、开发实施状态（✅ Phase 1 主工程核心已全部落地验收）
 
-1. 新建 `src/data/shop.ts`（定义首期商品目录、推关战令里程碑与 5 种标准奖励原语）
-2. 新建 `src/core/ShopSystem.ts` 并对接 `SaveProtocol.ts` 中已预留的 `SaveDataV5.shop` 字段
-3. 将 `ShopSystem` 接入 `BattleEngine.ts`（统一发货、永恒祝福常驻、12h 离线、每日钥匙 +1、战力乘区预留接口）
-4. 新建极简验证壳 `src/ui/ShopModal.tsx`（仅做列表、战令领取与模拟支付成功/取消闭环，不做重视觉设计）并接入 `App.tsx` 与「设置 → 模拟次日刷新」
-5. 补齐 `ShopSystem.test.ts` 单元测试并扩展 `scripts/sim-balance.ts` 双轨压测，完成全量回归验证
+1. ✅ 新建 `src/data/shop.ts`（定义首期商品目录、推关战令 10 档里程碑与 5 种标准奖励原语）
+2. ✅ 新建 `src/core/ShopSystem.ts` 并对接 `SaveProtocol.ts` 的 `SaveDataV5.shop` 字段
+3. ✅ 将 `ShopSystem` 接入 `BattleEngine.ts` 与 `MetaProgressSystem.ts`（统一发货、永恒祝福常驻、12h 离线、每日钥匙 +1、战力徽章乘区）
+4. ✅ 新建极简验证壳 `src/ui/ShopModal.tsx` 并接入 `App.tsx`（含 `1-5` 门控与「设置 → 模拟次日刷新」；精美商城皮肤交由外部设计 AI）
+5. ✅ 补齐 `ShopSystem.test.ts` 单元测试并扩展 `scripts/sim-balance.ts` 双轨压测，全量回归验证通过

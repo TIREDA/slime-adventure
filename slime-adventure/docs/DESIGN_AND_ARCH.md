@@ -19,13 +19,16 @@ src/
 │   ├── MetaProgressSystem.ts  # 史莱姆养成、资源副本进度与钥匙、三大祝福 Buff
 │   ├── EndgameSystem.ts       # 7 槽遗物、5 槽特性洗练与羁绊、挖矿、科研树、村落（带乘区脏标记缓存）
 │   ├── UnlockSystem.ts        # 新手前 30 分钟渐进解锁漏斗门控（单一数据源）
+│   ├── ShopSystem.ts          # 商业化商城状态、限购/双倍/月卡/推关战令与 PaymentAdapter 抽象
+│   ├── SummonSystem.ts        # 三池双层保底、Lv.5 心愿单、每日免费抽、召唤券抵扣与极速模式
 │   ├── SaveProtocol.ts        # V1~V5 存档兼容解析、离线挂机收益（支持 8h/12h 特权上限）
 │   └── BattleEngine.ts        # 固定步长战斗主模拟器、流派 BD 触发、随机奇遇、快照与命令入口
 ├── data/                      # 【主工程核心 · 纯数据配置层】调平衡与扩图鉴只需改这里
 │   ├── stages.ts              # 4 大主题与指数级关卡成长公式
 │   ├── catalog.ts             # 7 阶品质、武器/防具、技能、同伴、卡池权重
 │   ├── slimes.ts              # 史莱姆军团定义
-│   └── dungeons.ts            # 资源副本与三大祝福配置
+│   ├── dungeons.ts            # 资源副本与三大祝福配置
+│   └── shop.ts                # 商业化商品目录、5 种奖励原语与推关战令 10 档里程碑
 ├── render/                    # 【外部 AI 可替换 · 战斗舞台渲染层】
 │   ├── StageCanvas.ts         # 战斗舞台与实体渲染（消费 BattleEngine 状态与 EventBus）
 │   ├── VfxHelpers.ts          # 飘字/粒子/金币对象池
@@ -34,9 +37,10 @@ src/
 │   └── SoundFX.ts             # Web Audio 合成音效与 BGM（可替换为外部音频资产）
 └── ui/                        # 【外部 AI 可替换 · React 交互界面层（主工程仅维护极简验证壳）】
     ├── GameIcons.tsx          # 占位矢量徽章
-    ├── CollectionPanels.tsx   # 装备/技能/同伴与三池召唤面板
+    ├── CollectionPanels.tsx   # 装备/技能/同伴与三池召唤验证壳（概率表/心愿单/保底/免费抽）
     ├── MetaPanels.tsx         # 史莱姆、副本与结算面板
-    └── EndgamePanels.tsx      # 遗物、特性洗练、挖矿、科研、村落面板
+    ├── EndgamePanels.tsx      # 遗物、特性洗练、挖矿、科研、村落面板
+    └── ShopModal.tsx          # 商业化商城与推关战令极简验证壳（含模拟支付确认）
 ```
 
 ---
@@ -74,13 +78,14 @@ $$\text{FinalATK} = \text{BaseATK} \times M_{\text{武器装备}} \times M_{\tex
 ### 3.1 只读状态与命令接口（UI ↔ Engine）
 - **状态读取**：定时或事件驱动调用 `engine.getSnapshot(): BattleSnapshot`，获取关卡（`stageIndex / maxStageReached / stageLabel`）、资源（`gold / gems / crystals / forks`）、属性与等级（`stats / statLevels / bonuses`）、技能冷却、任务、离线奖励与 Boss 状态。
 - **解锁门控查询**：统一调用 `isFeatureUnlocked(featureId, snapshot.maxStageReached)`（[UnlockSystem.ts](../src/core/UnlockSystem.ts)），确保任意新 UI 都遵守新手渐进解锁漏斗。
-- **玩家操作命令**：全部走 `BattleEngine` 公开方法（`upgradeStat`、`pullGacha`、`enhancePool`、`autoEquipBestGear`、`startDungeon`、`sweepDungeon`、`unlockOrEquipSlime`、`unlockOrUpgradeRelic`、`rerollTraits` 等），禁止在 UI 层直接改写内部数值。
+- **玩家操作命令**：全部走 `BattleEngine` 公开方法（`upgradeStat`、`pullGachaDetailed`、`pullDailyFreeGacha`、`setSummonWishlist`、`toggleSummonFastMode`、`enhancePool`、`autoEquipBestGear`、`checkoutShopProduct`、`claimMonthlyCardDaily`、`claimStagePassMilestone`、`simulateNextDay`、`startDungeon`、`sweepDungeon`、`unlockOrEquipSlime`、`unlockOrUpgradeRelic`、`rerollTraits` 等），禁止在 UI 层直接改写内部数值。
 
 ### 3.2 表现层事件钩子（`engine.events.on(...)`）
 渲染层、动效层与音效层通过 `EventBus` 订阅以下事件触发视觉/听觉反馈：
 - 战斗打击：`heroAttacked`、`companionAttacked`、`damageDealt`、`monsterAttacked`、`monsterKilled`、`heroDamaged`
 - 技能与流派：`skillCast`、`slimeUltimate`、`relicProc`（`coin_volley / companion_lightning / skill_echo`）、`randomEncounter`
 - 进程与解锁：`bossWarning`、`stageCleared`、`bossFailed`、`statUpgraded`、`featureUnlocked`
+- 召唤演出：`summonCompleted`（携带 `SummonBatchSummary`：`items / highestRarity / animationTier / hasFakeout / usedTickets / spentGems / isFreePull`）
 
 ### 3.3 舞台坐标与素材目录约定（参考基准）
 - **逻辑战斗坐标**：画布基准 `540 × 460`，主角站位 `HERO_X = 108`、地面 `GROUND_Y = 305`、索敌右边界 `ATTACK_RANGE_MAX_X = 485`（外部重做舞台时按比例缩放即可）。

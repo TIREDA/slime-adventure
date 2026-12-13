@@ -6,7 +6,9 @@
 
 ---
 
-## 一、主工程核心逻辑与数据契约（必做）
+## 一、主工程核心逻辑与数据契约（✅ 已落地验收）
+
+> **落地文件**：[src/core/SummonSystem.ts](../src/core/SummonSystem.ts)、[src/core/CollectionSystem.ts](../src/core/CollectionSystem.ts)、[src/core/BattleEngine.ts](../src/core/BattleEngine.ts)、[src/core/__tests__/SummonSystem.test.ts](../src/core/__tests__/SummonSystem.test.ts)（单测全过，已派发 `summonCompleted` 表现事件供外部 AI 消费）。
 
 ### 1.1 状态与资产接口（对接 `SaveDataV5.summon`）
 - **多货币与券池**：支持 `钻石` 与三池独立 `召唤券`（优先消耗召唤券，不足再扣钻石）。

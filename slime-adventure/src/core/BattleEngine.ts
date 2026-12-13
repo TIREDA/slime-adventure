@@ -4,7 +4,9 @@ import {
   CombatBonuses,
   EnhanceSummary,
   GachaPullResult,
+  SummonBatchSummary,
   getScaledBonus,
+  resolveAnimationTier,
 } from './CollectionSystem';
 import { EndgameSystem } from './EndgameSystem';
 import { EventBus } from './EventBus';
@@ -34,8 +36,6 @@ import {
 import {
   COMPANION_CATALOG,
   CompanionId,
-  GACHA_COST_11,
-  GACHA_COST_35,
   PoolType,
   SKILL_CATALOG,
   SkillId,
@@ -43,6 +43,7 @@ import {
 import { BlessingId, DUNGEON_CATALOG, DungeonId } from '../data/dungeons';
 import { SLIME_CATALOG, SlimeId } from '../data/slimes';
 import { MockPaymentAdapter, PaymentAdapter, PaymentResult, ShopSystem } from './ShopSystem';
+import { SummonSystem } from './SummonSystem';
 import { FeatureUnlockRule, getNewlyUnlockedFeatures } from './UnlockSystem';
 import { ShopReward } from '../data/shop';
 import { BOSS_TIME_LIMIT_SEC, WAVES_PER_STAGE, getMonsterStats, getStageMeta } from '../data/stages';
@@ -207,6 +208,7 @@ export interface BattleEvents {
   featureUnlocked: {
     features: FeatureUnlockRule[];
   };
+  summonCompleted: SummonBatchSummary;
   [key: string]: unknown;
 }
 
@@ -263,6 +265,7 @@ export class BattleEngine {
   public readonly meta: MetaProgressSystem;
   public readonly endgame: EndgameSystem;
   public readonly shop: ShopSystem;
+  public readonly summon: SummonSystem;
 
   public stageIndex = 1;
   public maxStageReached = 1;
@@ -302,7 +305,6 @@ export class BattleEngine {
   public projectiles: ProjectileEntity[] = [];
   public scrollDistance = 0;
 
-  private savedSummonData: SummonMetaSaveData | null = null;
   private nextEntityId = 1;
   private marchTimer = MARCH_DURATION_SEC;
   private heroAttackTimer = 0;
@@ -325,7 +327,7 @@ export class BattleEngine {
       this.meta = new MetaProgressSystem(parsed.meta);
       this.endgame = new EndgameSystem(parsed.endgame);
       this.shop = new ShopSystem(parsed.shop);
-      this.savedSummonData = parsed.summon;
+      this.summon = new SummonSystem(parsed.summon);
       this.pendingOfflineReward = parsed.offlineReward;
     } else {
       this.collection = new CollectionSystem(null);
@@ -333,6 +335,7 @@ export class BattleEngine {
       this.meta = new MetaProgressSystem(null);
       this.endgame = new EndgameSystem(null);
       this.shop = new ShopSystem(null);
+      this.summon = new SummonSystem(null);
     }
 
     this.bonuses = this.collection.getCombatBonuses();
@@ -357,7 +360,7 @@ export class BattleEngine {
       meta: this.meta.exportSave(),
       endgame: this.endgame.exportSave(),
       shop: this.shop.exportSave(),
-      summon: this.savedSummonData,
+      summon: this.summon.exportSave(),
     };
   }
 
@@ -630,15 +633,71 @@ export class BattleEngine {
     this.startMarch(true);
   }
 
-  public pullGacha(pool: PoolType, pulls: 11 | 35): GachaPullResult[] | null {
-    const cost = pulls === 35 ? GACHA_COST_35 : GACHA_COST_11;
-    if (this.gems < cost) return null;
-    this.gems -= cost;
-    const results = this.collection.rollGacha(pool, pulls);
+  private executeSummon(
+    pool: PoolType,
+    pulls: number,
+    usedTickets: number,
+    spentGems: number,
+    isFreePull: boolean
+  ): SummonBatchSummary {
+    const poolMeta = this.summon.getPoolMeta(pool);
+    const items = this.collection.rollGacha(pool, pulls, {
+      wishlistItemId: poolMeta.wishlistItemId,
+      pityLegend: poolMeta.pityLegend,
+      pityMythic: poolMeta.pityMythic,
+      onPityUpdate: (nextLegend, nextMythic) => {
+        this.summon.updatePity(pool, nextLegend, nextMythic);
+      },
+    });
     this.quests.record('GACHA_PULL', pulls);
     this.recomputeStats();
     this.syncEquippedLoadout();
-    return results;
+
+    const highestRarity = items[0]?.rarity ?? 'common';
+    const summary: SummonBatchSummary = {
+      pool,
+      items,
+      highestRarity,
+      animationTier: resolveAnimationTier(highestRarity),
+      hasFakeout: items.some((i) => Boolean(i.isFakeout)),
+      usedTickets,
+      spentGems,
+      isFreePull,
+    };
+    this.events.emit('summonCompleted', summary);
+    return summary;
+  }
+
+  public pullGachaDetailed(pool: PoolType, pulls: 1 | 11 | 35): SummonBatchSummary | null {
+    const { usedTickets, gemCost } = this.summon.calculatePullCost(pool, pulls);
+    if (this.gems < gemCost) return null;
+    if (usedTickets > 0) this.summon.consumeTickets(pool, usedTickets);
+    this.gems -= gemCost;
+    return this.executeSummon(pool, pulls, usedTickets, gemCost, false);
+  }
+
+  public pullGacha(pool: PoolType, pulls: 1 | 11 | 35): GachaPullResult[] | null {
+    const summary = this.pullGachaDetailed(pool, pulls);
+    return summary ? summary.items : null;
+  }
+
+  public pullDailyFreeGacha(pool: PoolType): SummonBatchSummary | null {
+    const dayKey = this.shop.getCurrentDayKey();
+    if (!this.summon.canClaimDailyFreePull(pool, dayKey)) return null;
+    this.summon.markDailyFreePullUsed(pool, dayKey);
+    return this.executeSummon(pool, 1, 0, 0, true);
+  }
+
+  public setSummonWishlist(pool: PoolType, itemId: string | null): { ok: boolean; msg: string } {
+    return this.summon.setWishlist(pool, itemId, this.collection.pools[pool].level);
+  }
+
+  public toggleSummonFastMode(): boolean {
+    return this.summon.toggleFastMode();
+  }
+
+  public addSummonTickets(pool: PoolType, count: number): number {
+    return this.summon.addTickets(pool, count);
   }
 
   public enhancePool(pool: PoolType): EnhanceSummary {

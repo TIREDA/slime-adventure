@@ -9,6 +9,7 @@ import {
   MAX_SKILL_SLOTS,
   PoolType,
   RARITY_MAP,
+  RARITY_ORDER,
   RarityId,
   SKILL_CATALOG,
   SkillId,
@@ -27,6 +28,15 @@ export interface GachaPoolState {
   exp: number;
 }
 
+export type SummonAnimationTier = 'normal' | 'gold' | 'mythic' | 'exotic';
+
+export interface DropRateEntry {
+  rarity: RarityId;
+  name: string;
+  color: string;
+  probability: number; // 0 ~ 1
+}
+
 export interface GachaPullResult {
   id: string;
   name: string;
@@ -34,6 +44,63 @@ export interface GachaPullResult {
   rarity: RarityId;
   pool: PoolType;
   isNew: boolean;
+  isFakeout?: boolean;
+  isWishlistHit?: boolean;
+}
+
+export interface SummonRollOptions {
+  wishlistItemId?: string | null;
+  pityLegend?: number;
+  pityMythic?: number;
+  onPityUpdate?: (pityLegend: number, pityMythic: number) => void;
+}
+
+export interface SummonBatchSummary {
+  pool: PoolType;
+  items: GachaPullResult[];
+  highestRarity: RarityId;
+  animationTier: SummonAnimationTier;
+  hasFakeout: boolean;
+  usedTickets: number;
+  spentGems: number;
+  isFreePull: boolean;
+}
+
+export function getPoolCatalog(pool: PoolType) {
+  return pool === 'equip' ? ALL_EQUIPS : pool === 'skill' ? SKILL_CATALOG : COMPANION_CATALOG;
+}
+
+export function getPoolWishlistCandidates(pool: PoolType) {
+  return getPoolCatalog(pool).filter((item) => RARITY_MAP[item.rarity].order >= RARITY_MAP.legendary.order);
+}
+
+export function getPoolDropTable(pool: PoolType, poolLevel: number): DropRateEntry[] {
+  const weights = GACHA_LEVEL_WEIGHTS[Math.max(1, Math.min(10, Math.floor(poolLevel)))];
+  const availableRarities = new Set<RarityId>(getPoolCatalog(pool).map((x) => x.rarity));
+
+  let total = 0;
+  for (const r of RARITY_ORDER) {
+    const w = weights[r] ?? 0;
+    if (w > 0 && availableRarities.has(r)) total += w;
+  }
+
+  return RARITY_ORDER.map((r) => {
+    const w = availableRarities.has(r) ? (weights[r] ?? 0) : 0;
+    return {
+      rarity: r,
+      name: RARITY_MAP[r].name,
+      color: RARITY_MAP[r].color,
+      probability: total > 0 ? w / total : 0,
+    };
+  });
+}
+
+export function resolveAnimationTier(rarity: RarityId): SummonAnimationTier {
+  const order = RARITY_MAP[rarity].order;
+  if (order >= RARITY_MAP.exotic.order) return 'exotic';
+  if (order >= RARITY_MAP.mythic.order) return 'mythic';
+  if (order >= RARITY_MAP.legendary.order) return 'gold';
+  return 'normal';
 }
 
 export interface EnhanceSummary {
@@ -134,14 +201,34 @@ export class CollectionSystem {
     return false;
   }
 
-  public rollGacha(pool: PoolType, pulls: number): GachaPullResult[] {
+  public rollGacha(pool: PoolType, pulls: number, options?: SummonRollOptions): GachaPullResult[] {
     const poolState = this.pools[pool];
     const results: GachaPullResult[] = [];
+    let pityLegend = Math.max(0, options?.pityLegend ?? 0);
+    let pityMythic = Math.max(0, options?.pityMythic ?? 0);
+    const wishlistId = options?.wishlistItemId ?? null;
 
     for (let i = 0; i < pulls; i++) {
-      const rarity = this.pickRarity(poolState.level, pool);
-      const picked = this.pickItemByPoolAndRarity(pool, rarity);
+      pityLegend += 1;
+      pityMythic += 1;
+
+      let minOrder = 0;
+      if (pityMythic >= 300) {
+        minOrder = RARITY_MAP.mythic.order;
+      } else if (pityLegend >= 100) {
+        minOrder = RARITY_MAP.legendary.order;
+      }
+
+      const rarity = this.pickRarity(poolState.level, pool, minOrder);
+      const picked = this.pickItemByPoolAndRarity(pool, rarity, wishlistId);
       const isNew = this.grantItem(picked.id, 1);
+
+      const pickedOrder = RARITY_MAP[picked.rarity].order;
+      if (pickedOrder >= RARITY_MAP.legendary.order) pityLegend = 0;
+      if (pickedOrder >= RARITY_MAP.mythic.order) pityMythic = 0;
+
+      const isFakeout = pickedOrder >= RARITY_MAP.mythic.order && Math.random() < 0.35;
+      const isWishlistHit = Boolean(wishlistId && picked.id === wishlistId);
 
       results.push({
         id: picked.id,
@@ -150,6 +237,8 @@ export class CollectionSystem {
         rarity: picked.rarity,
         pool,
         isNew,
+        isFakeout,
+        isWishlistHit,
       });
 
       // 自动为新获得的空槽位装备
@@ -182,6 +271,8 @@ export class CollectionSystem {
         }
       }
     }
+
+    options?.onPityUpdate?.(pityLegend, pityMythic);
 
     // 结果按品质从高到低排序，高阶金红卡一眼最显眼
     results.sort((a, b) => RARITY_MAP[b.rarity].order - RARITY_MAP[a.rarity].order);
@@ -351,11 +442,34 @@ export class CollectionSystem {
     return best;
   }
 
-  private pickRarity(poolLevel: number, pool: PoolType): RarityId {
+  private pickRarity(poolLevel: number, pool: PoolType, minOrder = 0): RarityId {
     const weights = GACHA_LEVEL_WEIGHTS[Math.max(1, Math.min(10, poolLevel))];
-    const availableRarities = new Set<RarityId>(
-      (pool === 'equip' ? ALL_EQUIPS : pool === 'skill' ? SKILL_CATALOG : COMPANION_CATALOG).map((x) => x.rarity)
-    );
+    const availableRarities = new Set<RarityId>(getPoolCatalog(pool).map((x) => x.rarity));
+
+    // 保底触发：在可用稀有度中寻找 >= minOrder 的最高/合法池
+    if (minOrder > 0) {
+      const qualified = RARITY_ORDER.filter((r) => availableRarities.has(r) && RARITY_MAP[r].order >= minOrder);
+      if (qualified.length > 0) {
+        let qTotal = 0;
+        const qEntries: Array<[RarityId, number]> = [];
+        for (const r of qualified) {
+          const w = Math.max(0.01, weights[r] ?? 0.01);
+          qEntries.push([r, w]);
+          qTotal += w;
+        }
+        let roll = Math.random() * qTotal;
+        for (const [r, w] of qEntries) {
+          roll -= w;
+          if (roll <= 0) return r;
+        }
+        return qEntries[0][0];
+      }
+      // 若当前池尚无 >= minOrder 的稀有度，则保底给该池最高稀有度
+      const sortedAvail = Array.from(availableRarities).sort(
+        (a, b) => RARITY_MAP[b].order - RARITY_MAP[a].order
+      );
+      if (sortedAvail.length > 0) return sortedAvail[0];
+    }
 
     let total = 0;
     const entries: Array<[RarityId, number]> = [];
@@ -374,10 +488,26 @@ export class CollectionSystem {
     return entries[0][0];
   }
 
-  private pickItemByPoolAndRarity(pool: PoolType, rarity: RarityId) {
-    const source = pool === 'equip' ? ALL_EQUIPS : pool === 'skill' ? SKILL_CATALOG : COMPANION_CATALOG;
+  private pickItemByPoolAndRarity(pool: PoolType, rarity: RarityId, wishlistItemId?: string | null) {
+    const source = getPoolCatalog(pool);
     const candidates = source.filter((item) => item.rarity === rarity);
     if (candidates.length === 0) return source[0];
+
+    // 心愿单权重 ×2
+    if (wishlistItemId && candidates.some((c) => c.id === wishlistItemId)) {
+      let totalWeight = 0;
+      const weighted = candidates.map((c) => {
+        const w = c.id === wishlistItemId ? 2 : 1;
+        totalWeight += w;
+        return { item: c, w };
+      });
+      let roll = Math.random() * totalWeight;
+      for (const entry of weighted) {
+        roll -= entry.w;
+        if (roll <= 0) return entry.item;
+      }
+    }
+
     return candidates[Math.floor(Math.random() * candidates.length)];
   }
 }

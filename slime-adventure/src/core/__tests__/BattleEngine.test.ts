@@ -29,7 +29,8 @@ describe('BattleEngine 存档兼容与核心流转', () => {
     expect(exported.meta).toBeDefined();
     expect(exported.shop).toBeDefined();
     expect(exported.shop?.monthlyCardDaysLeft).toBe(0);
-    expect(exported.summon).toBeNull();
+    expect(exported.summon).toBeDefined();
+    expect(exported.summon?.fastMode).toBe(false);
   });
 
   it('V5 存档持有 12h 离线特权时离线收益上限扩展至 720 分钟', () => {
