@@ -2,7 +2,7 @@
 
 2026-12-13 · [返回来源与验收记录](./ASSET_ORIGIN.md)
 
-本次会话共生成 **6 张透明 PNG 图集**，裁切得到 **110 张独立图标**。图集保存在 [art-sources](./art-sources/)，成品在 [public/assets/icons](../public/assets/icons/)。图集只用于追溯和重新切图，不随游戏加载。点击下方图集名称查看原图，点击单个文件名查看成品。
+累计生成 **10 张透明 PNG 图集**，裁切得到 **146 张独立图标**。图集保存在 [art-sources](./art-sources/)，成品在 [public/assets/icons](../public/assets/icons/)。图集只用于追溯和重新切图，不随游戏加载。点击下方图集名称查看原图，点击单个文件名查看成品。
 
 | 批次 | 原始图集 | 原图尺寸 | 排列 | 成品 | 首次提交 |
 | --- | --- | --- | --- | --- | --- |
@@ -12,12 +12,16 @@
 | 04 | [防具](./art-sources/04-armor.png) | 948 × 1659 | 4 列 × 7 行 | 28 张 | `28ef117` |
 | 05 | [战斗界面](./art-sources/05-hud.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | `ea5e6f1` |
 | 06 | [军团头像与副本](./art-sources/06-slimes-dungeons.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | `ea5e6f1` |
+| 07 | [补图 01 · 技能](./art-sources/07-skills.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | 7fd06d5 |
+| 08 | [补图 01 · 技能](./art-sources/08-skills.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | 7fd06d5 |
+| 09 | [补图 01 · 同伴](./art-sources/09-companions.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | 7fd06d5 |
+| 10 | [补图 01 · 同伴](./art-sources/10-companions.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | 7fd06d5 |
 
 ## 使用与复核
 
-- **生成记录**　本次 Codex 会话 `01a26f30-6dee-7e01-8ebc-c60eedb08e46` 使用内置图像生成工具原创绘制。各批次保留工具输出的原始文件名和未修改的原图。风格统一采用深棕轮廓、高光和明亮色块，以便小尺寸识别。
-- **切图参数**　[下载逐图裁切坐标及 SHA-256 清单](./art-sources/manifest.csv)。行、列从 1 开始，像素坐标以原图左上角为 (0, 0)。用 Sharp 按左、上、宽、高提取，保持比例居中缩放、透明补边并输出调色板 PNG。第 05 批为 96 × 96，使用默认质量，其余为 128 × 128，质量参数 95。各行间距有差异，请按清单裁切。
-- **核验结果**　6 张归档图与生成工具输出的 SHA-256 均一致。按原参数重切后，110 个文件与当前项目成品逐字节一致，且与两次提交新增的图标文件集合相符。
+- **生成记录**　图集 01～06 由 Codex 会话 `01a26f30-6dee-7e01-8ebc-c60eedb08e46` 使用内置图像生成工具原创绘制。各批次保留工具输出的原始文件名和未修改的原图。风格统一采用深棕轮廓、高光和明亮色块，以便小尺寸识别。
+- **切图参数**　[下载逐图裁切坐标及 SHA-256 清单](./art-sources/manifest.csv)。行、列从 1 开始，像素坐标以原图左上角为 (0, 0)。用 Sharp 按左、上、宽、高提取，保持比例居中缩放、透明补边并输出调色板 PNG。第 05 批为 96 × 96，使用默认质量，其余为 128 × 128，质量参数 95。图集 07～10 由 Codex 会话 `01a26ff0-cf90-7691-9e4c-e059bccf9578` 使用内置图像生成工具绘制，等比居中缩至 120 × 120 后四边各补 4 像素透明边，再输出质量 95 的调色板 PNG。各行间距有差异，请按清单裁切。
+- **核验结果**　图集 01～06 的 6 张归档图与生成工具输出的 SHA-256 均一致。按原参数重切后，110 个文件与当前项目成品逐字节一致，且与两次提交新增的图标文件集合相符。图集 07～10 与工具输出逐字节一致，复切的 36 张 PNG 与成品逐字节一致。
 
 ## 接入位置
 
@@ -181,3 +185,43 @@
 | 3 行 1 列 | <img src="../public/assets/icons/dungeon-gold_rush.png" width="40" alt="金币矿洞"> | 金币矿洞 | [`dungeon-gold_rush.png`](../public/assets/icons/dungeon-gold_rush.png) |
 | 3 行 2 列 | <img src="../public/assets/icons/dungeon-village_raid.png" width="40" alt="村庄突袭"> | 村庄突袭 | [`dungeon-village_raid.png`](../public/assets/icons/dungeon-village_raid.png) |
 | 3 行 3 列 | <img src="../public/assets/icons/dungeon-dwarven_king.png" width="40" alt="矮人王挑战"> | 矮人王挑战 | [`dungeon-dwarven_king.png`](../public/assets/icons/dungeon-dwarven_king.png) |
+
+## 07　技能
+
+原始文件 `exec-830f5a51-7891-4b99-8c92-c270a0a015ca.png`
+
+| 第一列 | 第二列 | 第三列 |
+| --- | --- | --- |
+| ![盾击震荡](../public/assets/icons/skill-shield_bash.png)<br>[盾击震荡](../public/assets/icons/skill-shield_bash.png) | ![音速斩击](../public/assets/icons/skill-sonic_slash.png)<br>[音速斩击](../public/assets/icons/skill-sonic_slash.png) | ![泰坦裂地斩](../public/assets/icons/skill-titan_cleave.png)<br>[泰坦裂地斩](../public/assets/icons/skill-titan_cleave.png) |
+| ![枯萎孢子](../public/assets/icons/skill-blight_spore.png)<br>[枯萎孢子](../public/assets/icons/skill-blight_spore.png) | ![腐蚀酸雨](../public/assets/icons/skill-acid_rain.png)<br>[腐蚀酸雨](../public/assets/icons/skill-acid_rain.png) | ![深渊瘴气](../public/assets/icons/skill-abyss_miasma.png)<br>[深渊瘴气](../public/assets/icons/skill-abyss_miasma.png) |
+| ![电弧法球](../public/assets/icons/skill-spark_orb.png)<br>[电弧法球](../public/assets/icons/skill-spark_orb.png) | ![等离子新星](../public/assets/icons/skill-plasma_nova.png)<br>[等离子新星](../public/assets/icons/skill-plasma_nova.png) | ![苍穹神罚](../public/assets/icons/skill-sky_judgement.png)<br>[苍穹神罚](../public/assets/icons/skill-sky_judgement.png) |
+
+## 08　技能
+
+原始文件 `exec-bd621c93-e0f1-4a5c-9b08-05f974ed100c.png`
+
+| 第一列 | 第二列 | 第三列 |
+| --- | --- | --- |
+| ![寒冰箭雨](../public/assets/icons/skill-frost_arrow.png)<br>[寒冰箭雨](../public/assets/icons/skill-frost_arrow.png) | ![冰川突刺](../public/assets/icons/skill-glacier_spike.png)<br>[冰川突刺](../public/assets/icons/skill-glacier_spike.png) | ![永冬降临](../public/assets/icons/skill-eternal_winter.png)<br>[永冬降临](../public/assets/icons/skill-eternal_winter.png) |
+| ![符文飞弹](../public/assets/icons/skill-rune_missile.png)<br>[符文飞弹](../public/assets/icons/skill-rune_missile.png) | ![虚空裂隙](../public/assets/icons/skill-void_rift.png)<br>[虚空裂隙](../public/assets/icons/skill-void_rift.png) | ![星界奇点](../public/assets/icons/skill-starlight_singularity.png)<br>[星界奇点](../public/assets/icons/skill-starlight_singularity.png) |
+| ![火星溅射](../public/assets/icons/skill-ember_spark.png)<br>[火星溅射](../public/assets/icons/skill-ember_spark.png) | ![烈焰火柱](../public/assets/icons/skill-flame_pillar.png)<br>[烈焰火柱](../public/assets/icons/skill-flame_pillar.png) | ![恒星耀斑](../public/assets/icons/skill-solar_flare.png)<br>[恒星耀斑](../public/assets/icons/skill-solar_flare.png) |
+
+## 09　同伴
+
+原始文件 `exec-0dc64208-a351-41e5-8281-55e74c882225.png`
+
+| 第一列 | 第二列 | 第三列 |
+| --- | --- | --- |
+| ![疾风麻雀](../public/assets/icons/comp-sparrow.png)<br>[疾风麻雀](../public/assets/icons/comp-sparrow.png) | ![苍穹猎隼](../public/assets/icons/comp-falcon.png)<br>[苍穹猎隼](../public/assets/icons/comp-falcon.png) | ![黄金狮鹫](../public/assets/icons/comp-griffin.png)<br>[黄金狮鹫](../public/assets/icons/comp-griffin.png) |
+| ![暗影壁虎](../public/assets/icons/comp-gecko.png)<br>[暗影壁虎](../public/assets/icons/comp-gecko.png) | ![剧毒眼镜蛇](../public/assets/icons/comp-cobra.png)<br>[剧毒眼镜蛇](../public/assets/icons/comp-cobra.png) | ![深渊蛇怪](../public/assets/icons/comp-basilisk.png)<br>[深渊蛇怪](../public/assets/icons/comp-basilisk.png) |
+| ![泡泡蝌蚪](../public/assets/icons/comp-tadpole.png)<br>[泡泡蝌蚪](../public/assets/icons/comp-tadpole.png) | ![六角蝾螈](../public/assets/icons/comp-axolotl.png)<br>[六角蝾螈](../public/assets/icons/comp-axolotl.png) | ![深海幼蛸](../public/assets/icons/comp-kraken_jr.png)<br>[深海幼蛸](../public/assets/icons/comp-kraken_jr.png) |
+
+## 10　同伴
+
+原始文件 `exec-cdf44a50-3c10-4782-81a0-dd8894223148.png`
+
+| 第一列 | 第二列 | 第三列 |
+| --- | --- | --- |
+| ![灵火幼狐](../public/assets/icons/comp-fox_cub.png)<br>[灵火幼狐](../public/assets/icons/comp-fox_cub.png) | ![啸风白虎](../public/assets/icons/comp-white_tiger.png)<br>[啸风白虎](../public/assets/icons/comp-white_tiger.png) | ![天狼星兽](../public/assets/icons/comp-celestial_wolf.png)<br>[天狼星兽](../public/assets/icons/comp-celestial_wolf.png) |
+| ![火苗幼龙](../public/assets/icons/comp-whelp.png)<br>[火苗幼龙](../public/assets/icons/comp-whelp.png) | ![霜翼亚龙](../public/assets/icons/comp-frost_wyrm.png)<br>[霜翼亚龙](../public/assets/icons/comp-frost_wyrm.png) | ![翡翠古龙](../public/assets/icons/comp-emerald_dragon.png)<br>[翡翠古龙](../public/assets/icons/comp-emerald_dragon.png) |
+| ![微光小精灵](../public/assets/icons/comp-wisp.png)<br>[微光小精灵](../public/assets/icons/comp-wisp.png) | ![月影仙灵](../public/assets/icons/comp-moon_fairy.png)<br>[月影仙灵](../public/assets/icons/comp-moon_fairy.png) | ![星界幻灵](../public/assets/icons/comp-astral_mage.png)<br>[星界幻灵](../public/assets/icons/comp-astral_mage.png) |

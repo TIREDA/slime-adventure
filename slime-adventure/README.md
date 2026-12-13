@@ -2,7 +2,7 @@
 
 一款基于 **TypeScript + PixiJS v8 (WebGL) + React** 打造的 2.5D 竖屏放置 RPG，采用**核心逻辑与渲染完全解耦**的架构（纯 TypeScript 核心层可独立运行与测试）。
 
-**当前进度**　Phase 1 ～ Phase 5 已全部完成。当前图鉴共 184 件（含 24 只史莱姆、21 件遗物），存档版本为 V6。开发顺序和设计约束以[总控路线图](./docs/ROADMAP_AND_CONSTRAINTS.md)为准。
+**当前进度**　Phase 1 ～ Phase 5 功能开发已完成，素材仍在补齐和验收中。图鉴共 184 件（112 件装备、36 个技能、36 只同伴），另有 24 只史莱姆、21 件遗物。存档版本为 V6。开发顺序和设计约束以[总控路线图](./docs/ROADMAP_AND_CONSTRAINTS.md)为准。
 
 ## 快速开始
 
@@ -73,7 +73,7 @@ node scripts/.sim-out.mjs 100 61
 | Web Audio 打击音效与奇幻循环 BGM | `src/audio/SoundFX.ts` |
 
 ## 文档索引（含后续规划）
-- 游戏美术素材：[来源与验收记录](./docs/ASSET_ORIGIN.md) · [原创图标目录与原始图集](./docs/ASSET_CATALOG.md)
+- 游戏美术素材：[补图计划与验收清单](./docs/ASSET_PLAN.md) · [来源与验收记录](./docs/ASSET_ORIGIN.md) · [原创图标目录与原始图集](./docs/ASSET_CATALOG.md)
 - **总控约束宪法与 3 期开发路线图（先读此篇）**：[docs/ROADMAP_AND_CONSTRAINTS.md](./docs/ROADMAP_AND_CONSTRAINTS.md)
 - 架构、数值与视觉规范：[docs/DESIGN_AND_ARCH.md](./docs/DESIGN_AND_ARCH.md)
 - 能力成长斜率重构与进阶 6 项扩展方案：[docs/GROWTH_SYSTEM_PLAN.md](./docs/GROWTH_SYSTEM_PLAN.md)
