@@ -1,14 +1,18 @@
 import {
+  ALL_STAGE_PASS_MILESTONES,
+  EVENT_PASS_MILESTONES,
   MONTHLY_CARD_DAILY_GEMS,
   PERM_BADGE_CAPS,
   PermBadgeStatKey,
   SHOP_CATALOG,
-  STAGE_PASS_MILESTONES,
+  STAGE_PASS_TIERS,
   ShopProductDef,
   ShopReward,
+  StagePassTierDef,
   getShopProduct,
+  getStagePassTierByStage,
 } from '../data/shop';
-import { ShopSaveData } from './SaveProtocol';
+import { ShopSaveData, TriggeredPackState } from './SaveProtocol';
 
 export interface PaymentOrder {
   orderId: string;
@@ -134,6 +138,11 @@ export function getDayKey(now = Date.now(), dayOffset = 0): string {
   return `${y}-${m}-${d}`;
 }
 
+export const RESCUE_PACK_DURATION_MS = 2 * 3600 * 1000;
+export const RESCUE_PACK_COOLDOWN_MS = 24 * 3600 * 1000;
+export const RESCUE_PACK_FAIL_THRESHOLD = 3;
+export const RESCUE_PACK_MIN_STAGE = 11; // 2-1 起触发
+
 export class ShopSystem {
   public purchaseCounts: Record<string, number> = {};
   public firstDoubleUsed: Record<string, boolean> = {};
@@ -141,12 +150,25 @@ export class ShopSystem {
     permanentBlessings: false,
     offlineCap12h: false,
     extraDailyKey: false,
+    adFree: false,
   };
   public monthlyCardDaysLeft = 0;
   public monthlyCardLastClaimDay: string | null = null;
   public passPremiumUnlocked = false;
+  public stagePassTiersUnlocked: Set<number> = new Set();
   public passFreeClaimed: Set<number> = new Set();
   public passPremiumClaimed: Set<number> = new Set();
+  public eventPassPeriodBiweek: number | null = null;
+  public eventPassUnlockedBiweek: number | null = null;
+  public eventPassFreeClaimed: Set<number> = new Set();
+  public eventPassPremiumClaimed: Set<number> = new Set();
+  public triggeredPack: TriggeredPackState = {
+    activeProductId: null,
+    triggeredStageIndex: 0,
+    expiresAt: 0,
+    lastTriggeredAt: 0,
+    consecutiveBossFails: 0,
+  };
   public permStatBadges: Record<string, number> = {};
   public dayOffset = 0;
 
@@ -156,18 +178,50 @@ export class ShopSystem {
     if (saved) {
       this.purchaseCounts = { ...(saved.purchaseCounts ?? {}) };
       this.firstDoubleUsed = { ...(saved.firstDoubleUsed ?? {}) };
+      const permBless = Boolean(saved.privileges?.permanentBlessings);
       this.privileges = {
-        permanentBlessings: Boolean(saved.privileges?.permanentBlessings),
+        permanentBlessings: permBless,
         offlineCap12h: Boolean(saved.privileges?.offlineCap12h),
         extraDailyKey: Boolean(saved.privileges?.extraDailyKey),
+        // 方案 A：已持有永恒祝福的老存档自动享受全游戏免广直领
+        adFree: Boolean(saved.privileges?.adFree) || permBless,
       };
       this.monthlyCardDaysLeft = Math.max(0, Math.floor(saved.monthlyCardDaysLeft || 0));
       this.monthlyCardLastClaimDay = saved.monthlyCardLastClaimDay ?? null;
       this.passPremiumUnlocked = Boolean(saved.passPremiumUnlocked);
+      this.stagePassTiersUnlocked = new Set(
+        Array.isArray(saved.stagePassTiersUnlocked) ? saved.stagePassTiersUnlocked : []
+      );
+      if (this.passPremiumUnlocked) {
+        this.stagePassTiersUnlocked.add(1);
+      }
       this.passFreeClaimed = new Set(Array.isArray(saved.passFreeClaimed) ? saved.passFreeClaimed : []);
       this.passPremiumClaimed = new Set(
         Array.isArray(saved.passPremiumClaimed) ? saved.passPremiumClaimed : []
       );
+      this.eventPassPeriodBiweek =
+        typeof saved.eventPassPeriodBiweek === 'number'
+          ? saved.eventPassPeriodBiweek
+          : typeof saved.eventPassUnlockedBiweek === 'number'
+            ? saved.eventPassUnlockedBiweek
+            : null;
+      this.eventPassUnlockedBiweek =
+        typeof saved.eventPassUnlockedBiweek === 'number' ? saved.eventPassUnlockedBiweek : null;
+      this.eventPassFreeClaimed = new Set(
+        Array.isArray(saved.eventPassFreeClaimed) ? saved.eventPassFreeClaimed : []
+      );
+      this.eventPassPremiumClaimed = new Set(
+        Array.isArray(saved.eventPassPremiumClaimed) ? saved.eventPassPremiumClaimed : []
+      );
+      if (saved.triggeredPack) {
+        this.triggeredPack = {
+          activeProductId: saved.triggeredPack.activeProductId ?? null,
+          triggeredStageIndex: Math.max(0, Math.floor(saved.triggeredPack.triggeredStageIndex || 0)),
+          expiresAt: Math.max(0, Math.floor(saved.triggeredPack.expiresAt || 0)),
+          lastTriggeredAt: Math.max(0, Math.floor(saved.triggeredPack.lastTriggeredAt || 0)),
+          consecutiveBossFails: Math.max(0, Math.floor(saved.triggeredPack.consecutiveBossFails || 0)),
+        };
+      }
       this.permStatBadges = { ...(saved.permStatBadges ?? {}) };
       this.dayOffset = Math.max(0, Math.floor(saved.dayOffset || 0));
     }
@@ -180,9 +234,15 @@ export class ShopSystem {
       privileges: { ...this.privileges },
       monthlyCardDaysLeft: this.monthlyCardDaysLeft,
       monthlyCardLastClaimDay: this.monthlyCardLastClaimDay,
-      passPremiumUnlocked: this.passPremiumUnlocked,
+      passPremiumUnlocked: this.passPremiumUnlocked || this.stagePassTiersUnlocked.has(1),
+      stagePassTiersUnlocked: Array.from(this.stagePassTiersUnlocked).sort((a, b) => a - b),
       passFreeClaimed: Array.from(this.passFreeClaimed).sort((a, b) => a - b),
       passPremiumClaimed: Array.from(this.passPremiumClaimed).sort((a, b) => a - b),
+      eventPassPeriodBiweek: this.eventPassPeriodBiweek,
+      eventPassUnlockedBiweek: this.eventPassUnlockedBiweek,
+      eventPassFreeClaimed: Array.from(this.eventPassFreeClaimed).sort((a, b) => a - b),
+      eventPassPremiumClaimed: Array.from(this.eventPassPremiumClaimed).sort((a, b) => a - b),
+      triggeredPack: { ...this.triggeredPack },
       permStatBadges: { ...this.permStatBadges },
       dayOffset: this.dayOffset,
     };
@@ -196,11 +256,26 @@ export class ShopSystem {
     return this.purchaseCounts[productId] ?? 0;
   }
 
-  public canPurchase(productId: string): { ok: boolean; reason?: string; product?: ShopProductDef } {
+  public canPurchase(
+    productId: string,
+    context?: { currentBiweek?: number; maxStageReached?: number }
+  ): { ok: boolean; reason?: string; product?: ShopProductDef } {
     const product = getShopProduct(productId);
     if (!product) return { ok: false, reason: '未知商品' };
     if (product.purchaseLimit !== null && this.getPurchaseCount(productId) >= product.purchaseLimit) {
       return { ok: false, reason: '已达购买上限', product };
+    }
+    if (productId === 'event_pass_premium' && context?.currentBiweek !== undefined) {
+      this.syncEventPassPeriod(context.currentBiweek);
+      if (this.eventPassUnlockedBiweek === context.currentBiweek) {
+        return { ok: false, reason: '当期活动战令已解锁', product };
+      }
+    }
+    if (context?.maxStageReached !== undefined) {
+      const tierDef = STAGE_PASS_TIERS.find((t) => t.productId === productId);
+      if (tierDef && context.maxStageReached < tierDef.unlockMinStage) {
+        return { ok: false, reason: `需先到达第 ${tierDef.unlockMinStage} 关解锁 S${tierDef.tier}`, product };
+      }
     }
     return { ok: true, product };
   }
@@ -211,8 +286,12 @@ export class ShopSystem {
     return !this.firstDoubleUsed[productId];
   }
 
-  public createOrder(productId: string, now = Date.now()): PaymentOrder | null {
-    const check = this.canPurchase(productId);
+  public createOrder(
+    productId: string,
+    now = Date.now(),
+    context?: { currentBiweek?: number; maxStageReached?: number }
+  ): PaymentOrder | null {
+    const check = this.canPurchase(productId, context);
     if (!check.ok || !check.product) return null;
     const orderId = `ORD-${now}-${this.orderSeq++}`;
     return {
@@ -227,13 +306,16 @@ export class ShopSystem {
   /**
    * 支付成功后完成商城侧记账，并返回需要由 BattleEngine 发放的完整奖励清单
    */
-  public fulfillOrder(productId: string): {
+  public fulfillOrder(
+    productId: string,
+    context?: { currentBiweek?: number; maxStageReached?: number }
+  ): {
     ok: boolean;
     reason?: string;
     rewards: ShopReward[];
     triggeredFirstDouble: boolean;
   } {
-    const check = this.canPurchase(productId);
+    const check = this.canPurchase(productId, context);
     if (!check.ok || !check.product) {
       return { ok: false, reason: check.reason, rewards: [], triggeredFirstDouble: false };
     }
@@ -253,13 +335,28 @@ export class ShopSystem {
     for (const r of rewards) {
       if (r.type === 'privilege') {
         this.privileges[r.privilege] = true;
+        if (r.privilege === 'permanentBlessings') {
+          this.privileges.adFree = true;
+        }
       } else if (r.type === 'monthly_card') {
         this.monthlyCardDaysLeft += r.days;
       } else if (r.type === 'stage_pass_unlock') {
-        this.passPremiumUnlocked = true;
+        const tier = r.tier ?? 1;
+        this.stagePassTiersUnlocked.add(tier);
+        if (tier === 1) this.passPremiumUnlocked = true;
+      } else if (r.type === 'event_pass_unlock') {
+        const biweek = context?.currentBiweek ?? 0;
+        this.syncEventPassPeriod(biweek);
+        this.eventPassUnlockedBiweek = biweek;
       } else if (r.type === 'perm_stat_badge') {
         this.permStatBadges[`${r.stat}:${r.badgeId}`] = r.bonus;
       }
+    }
+
+    // 购买卡关破局包后立即关闭当前弹窗提示
+    if (product.category === 'rescue' && this.triggeredPack.activeProductId === productId) {
+      this.triggeredPack.activeProductId = null;
+      this.triggeredPack.expiresAt = 0;
     }
 
     return { ok: true, rewards, triggeredFirstDouble };
@@ -283,18 +380,29 @@ export class ShopSystem {
     return { ok: true, gems: MONTHLY_CARD_DAILY_GEMS };
   }
 
+  public isStagePassTierUnlocked(tier: number): boolean {
+    if (tier === 1 && this.passPremiumUnlocked) return true;
+    return this.stagePassTiersUnlocked.has(tier);
+  }
+
+  public getUnlockedStagePassTiers(maxStageReached: number): StagePassTierDef[] {
+    return STAGE_PASS_TIERS.filter((t) => maxStageReached >= t.unlockMinStage);
+  }
+
   public canClaimStagePass(
     stageIndex: number,
     track: 'free' | 'premium',
     maxStageReached: number
   ): { ok: boolean; reason?: string } {
-    const milestone = STAGE_PASS_MILESTONES.find((m) => m.stageIndex === stageIndex);
+    const milestone = ALL_STAGE_PASS_MILESTONES.find((m) => m.stageIndex === stageIndex);
     if (!milestone) return { ok: false, reason: '无效战令档位' };
     if (maxStageReached < stageIndex) {
       return { ok: false, reason: `需先到达 ${milestone.stageLabel}` };
     }
-    if (track === 'premium' && !this.passPremiumUnlocked) {
-      return { ok: false, reason: '需先解锁推关战令进阶轨' };
+    const tierDef = getStagePassTierByStage(stageIndex);
+    const tier = tierDef?.tier ?? 1;
+    if (track === 'premium' && !this.isStagePassTierUnlocked(tier)) {
+      return { ok: false, reason: `需先解锁推关战令 S${tier} 进阶轨` };
     }
     const claimedSet = track === 'free' ? this.passFreeClaimed : this.passPremiumClaimed;
     if (claimedSet.has(stageIndex)) {
@@ -310,13 +418,130 @@ export class ShopSystem {
   ): { ok: boolean; reason?: string; rewards: ShopReward[] } {
     const check = this.canClaimStagePass(stageIndex, track, maxStageReached);
     if (!check.ok) return { ok: false, reason: check.reason, rewards: [] };
-    const milestone = STAGE_PASS_MILESTONES.find((m) => m.stageIndex === stageIndex)!;
+    const milestone = ALL_STAGE_PASS_MILESTONES.find((m) => m.stageIndex === stageIndex)!;
     if (track === 'free') {
       this.passFreeClaimed.add(stageIndex);
       return { ok: true, rewards: [...milestone.freeRewards] };
     }
     this.passPremiumClaimed.add(stageIndex);
     return { ok: true, rewards: [...milestone.premiumRewards] };
+  }
+
+  public syncEventPassPeriod(currentBiweek: number): void {
+    if (this.eventPassPeriodBiweek === null) {
+      this.eventPassPeriodBiweek = currentBiweek;
+      return;
+    }
+    if (this.eventPassPeriodBiweek !== currentBiweek) {
+      this.eventPassPeriodBiweek = currentBiweek;
+      this.eventPassUnlockedBiweek = null;
+      this.eventPassFreeClaimed.clear();
+      this.eventPassPremiumClaimed.clear();
+    }
+  }
+
+  public isEventPassPremiumUnlocked(currentBiweek: number): boolean {
+    return this.eventPassUnlockedBiweek === currentBiweek;
+  }
+
+  public canClaimEventPass(
+    tierIndex: number,
+    track: 'free' | 'premium',
+    eventPassScore: number,
+    currentBiweek: number
+  ): { ok: boolean; reason?: string } {
+    this.syncEventPassPeriod(currentBiweek);
+    const ms = EVENT_PASS_MILESTONES[tierIndex];
+    if (!ms) return { ok: false, reason: '无效活动战令档位' };
+    if (eventPassScore < ms.requiredScore) {
+      return { ok: false, reason: `需达到 ${ms.requiredScore} 活动积分` };
+    }
+    if (track === 'premium' && !this.isEventPassPremiumUnlocked(currentBiweek)) {
+      return { ok: false, reason: '需先解锁当期活动战令进阶轨' };
+    }
+    const set = track === 'free' ? this.eventPassFreeClaimed : this.eventPassPremiumClaimed;
+    if (set.has(tierIndex)) return { ok: false, reason: '该档位已领取' };
+    return { ok: true };
+  }
+
+  public claimEventPass(
+    tierIndex: number,
+    track: 'free' | 'premium',
+    eventPassScore: number,
+    currentBiweek: number
+  ): { ok: boolean; reason?: string; rewards: ShopReward[] } {
+    const check = this.canClaimEventPass(tierIndex, track, eventPassScore, currentBiweek);
+    if (!check.ok) return { ok: false, reason: check.reason, rewards: [] };
+    const ms = EVENT_PASS_MILESTONES[tierIndex];
+    if (track === 'free') {
+      this.eventPassFreeClaimed.add(tierIndex);
+      return { ok: true, rewards: [...ms.freeRewards] };
+    }
+    this.eventPassPremiumClaimed.add(tierIndex);
+    return { ok: true, rewards: [...ms.premiumRewards] };
+  }
+
+  public recordBossOutcome(
+    stageIndex: number,
+    victory: boolean,
+    now = Date.now()
+  ): { triggered: boolean; product?: ShopProductDef } {
+    if (victory) {
+      this.triggeredPack.consecutiveBossFails = 0;
+      return { triggered: false };
+    }
+    if (stageIndex < RESCUE_PACK_MIN_STAGE) {
+      return { triggered: false };
+    }
+    if (this.triggeredPack.triggeredStageIndex !== stageIndex) {
+      this.triggeredPack.triggeredStageIndex = stageIndex;
+      this.triggeredPack.consecutiveBossFails = 1;
+    } else {
+      this.triggeredPack.consecutiveBossFails += 1;
+    }
+
+    if (this.triggeredPack.consecutiveBossFails < RESCUE_PACK_FAIL_THRESHOLD) {
+      return { triggered: false };
+    }
+
+    // 防骚扰：24 小时冷却内不重复触发
+    if (this.triggeredPack.lastTriggeredAt > 0 && now - this.triggeredPack.lastTriggeredAt < RESCUE_PACK_COOLDOWN_MS) {
+      return { triggered: false };
+    }
+
+    const productId = stageIndex >= 41 ? 'rescue_pack_18' : 'rescue_pack_6';
+    const product = getShopProduct(productId);
+    if (!product) return { triggered: false };
+
+    this.triggeredPack.activeProductId = productId;
+    this.triggeredPack.expiresAt = now + RESCUE_PACK_DURATION_MS;
+    this.triggeredPack.lastTriggeredAt = now;
+    this.triggeredPack.consecutiveBossFails = 0;
+    return { triggered: true, product };
+  }
+
+  public getActiveRescuePack(now = Date.now()): { product: ShopProductDef; remainingSec: number } | null {
+    if (!this.triggeredPack.activeProductId) return null;
+    if (now >= this.triggeredPack.expiresAt) {
+      this.triggeredPack.activeProductId = null;
+      this.triggeredPack.expiresAt = 0;
+      return null;
+    }
+    const product = getShopProduct(this.triggeredPack.activeProductId);
+    if (!product) return null;
+    return {
+      product,
+      remainingSec: Math.max(0, Math.ceil((this.triggeredPack.expiresAt - now) / 1000)),
+    };
+  }
+
+  public dismissRescuePack(): void {
+    this.triggeredPack.activeProductId = null;
+    this.triggeredPack.expiresAt = 0;
+  }
+
+  public isAdFree(): boolean {
+    return this.privileges.adFree || this.privileges.permanentBlessings;
   }
 
   /**
@@ -345,10 +570,13 @@ export class ShopSystem {
 
   public hasClaimablePassOrMonthly(maxStageReached: number, now = Date.now()): boolean {
     if (this.canClaimMonthlyCardDaily(now)) return true;
-    for (const m of STAGE_PASS_MILESTONES) {
-      if (maxStageReached < m.stageIndex) continue;
-      if (!this.passFreeClaimed.has(m.stageIndex)) return true;
-      if (this.passPremiumUnlocked && !this.passPremiumClaimed.has(m.stageIndex)) return true;
+    for (const tier of this.getUnlockedStagePassTiers(maxStageReached)) {
+      const unlocked = this.isStagePassTierUnlocked(tier.tier);
+      for (const m of tier.milestones) {
+        if (maxStageReached < m.stageIndex) continue;
+        if (!this.passFreeClaimed.has(m.stageIndex)) return true;
+        if (unlocked && !this.passPremiumClaimed.has(m.stageIndex)) return true;
+      }
     }
     return false;
   }

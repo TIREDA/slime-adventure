@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Coins, Gem, KeyRound, Lock, Play, RefreshCw, Zap } from 'lucide-react';
 import { BattleEngine, DungeonResultModalInfo } from '../core/BattleEngine';
+import { LEADERBOARD_META, LeaderboardId } from '../core/LeaderboardSystem';
 import { getFeatureRule, isFeatureUnlocked } from '../core/UnlockSystem';
 import { RARITY_MAP } from '../data/catalog';
 import { BLESSING_CATALOG, DUNGEON_CATALOG } from '../data/dungeons';
@@ -237,11 +238,14 @@ export function SlimeRosterPanel({ engine, onMutate }: MetaPanelProps) {
 
 export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
   const [subTab, setSubTab] = useState<'dungeons' | 'mine' | 'village' | 'tower' | 'events'>('dungeons');
+  const [boardTab, setBoardTab] = useState<LeaderboardId>('tower_season');
   const es = engine.eventScheduler;
   const day = es.getCurrentDayIndex();
   const weekday = getUtc8Weekday(day);
   const trialInfo = getDailyTrialInfo(weekday);
   const towerRule = getTowerBossRule(es.towerFloor);
+  const towerSeason = es.getTowerSeasonInfo();
+  const boardView = engine.getLeaderboardView(boardTab);
   const weeklyEv = es.getActiveWeeklyEvent();
   const biweeklyTheme = es.getActiveBiweeklyTheme();
 
@@ -423,6 +427,71 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
             >
               {es.trialClearedDay === day ? '已通关' : '挑战'}
             </button>
+          </div>
+          {/* 14 天魔塔赛季冲刺 */}
+          <div className="dungeon-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+            <div className="dungeon-head">
+              <span className="dungeon-name">赛季词缀 · {towerSeason.affix.name}</span>
+              <span className="gacha-lv-badge">本期推进 +{towerSeason.seasonProgress} 层</span>
+            </div>
+            <div className="dungeon-sub">{towerSeason.affix.desc}</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {towerSeason.milestones.map((ms, idx) => {
+                const claimed = towerSeason.claimed.includes(idx);
+                const ready = towerSeason.seasonProgress >= ms.deltaFloors;
+                return (
+                  <button
+                    key={ms.deltaFloors}
+                    type="button"
+                    className={`mini-action-btn ${ready && !claimed ? 'primary' : 'secondary'}`}
+                    disabled={!ready || claimed}
+                    onClick={() => onMutate(engine.claimTowerSeasonMilestone(idx).msg)}
+                  >
+                    +{ms.deltaFloors}层 {claimed ? '✓' : `(${ms.gems}钻)`}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {/* 轻量异步赛季排行榜（50 人小组赛） */}
+          <div className="dungeon-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+            <div className="dungeon-head">
+              <span className="dungeon-name">
+                🏆 {boardView.meta.name}（{boardView.tierLabel}）
+              </span>
+              <span className="gacha-lv-badge">
+                第 {boardView.playerEntry.rank} 名 · {boardView.playerEntry.score} {boardView.meta.unitLabel}
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {(['tower_season', 'biweekly_event', 'world_boss'] as LeaderboardId[]).map((bid) => (
+                <button
+                  key={bid}
+                  type="button"
+                  className={`mini-action-btn ${boardTab === bid ? 'primary' : 'secondary'}`}
+                  onClick={() => setBoardTab(bid)}
+                >
+                  {LEADERBOARD_META[bid].name.replace('榜', '')}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="mini-action-btn primary"
+                disabled={boardView.claimedThisPeriod}
+                onClick={() => onMutate(engine.claimLeaderboardReward(boardTab).msg)}
+              >
+                {boardView.claimedThisPeriod
+                  ? '本期已结算'
+                  : `领结算奖（${boardView.previewReward.tierLabel}）`}
+              </button>
+            </div>
+            <div className="dungeon-sub">
+              前 5 名：
+              {boardView.entries
+                .slice(0, 5)
+                .map((e) => `#${e.rank} ${e.nickname}(${e.score})`)
+                .join(' ｜ ')}
+            </div>
           </div>
         </div>
       )}

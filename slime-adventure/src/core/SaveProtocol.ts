@@ -1,9 +1,11 @@
 import { AchievementSaveData } from './AchievementSystem';
+import { AdSaveData } from './AdSystem';
 import { BigNumber, BigNumberJSON } from './BigNumber';
 import { CollectionSaveData } from './CollectionSystem';
 import { EndgameSaveData } from './EndgameSystem';
 import { EventSchedulerSaveData } from './EventScheduler';
 import { StatLevels, createInitialStatLevels } from './GrowthSystem';
+import { LeaderboardSaveData } from './LeaderboardSystem';
 import { IdleOptionsSaveData, LoadoutSaveData } from './LoadoutSystem';
 import { MetaSaveData } from './MetaProgressSystem';
 import { QuestSaveData } from './QuestSystem';
@@ -14,6 +16,14 @@ export interface OfflineRewardInfo {
   gold: BigNumber;
 }
 
+export interface TriggeredPackState {
+  activeProductId: string | null;
+  triggeredStageIndex: number;
+  expiresAt: number;
+  lastTriggeredAt: number;
+  consecutiveBossFails: number;
+}
+
 export interface ShopSaveData {
   purchaseCounts: Record<string, number>;
   firstDoubleUsed: Record<string, boolean>;
@@ -21,12 +31,19 @@ export interface ShopSaveData {
     permanentBlessings: boolean;
     offlineCap12h: boolean;
     extraDailyKey: boolean;
+    adFree?: boolean;
   };
   monthlyCardDaysLeft: number;
   monthlyCardLastClaimDay: string | null;
   passPremiumUnlocked: boolean;
+  stagePassTiersUnlocked?: number[];
   passFreeClaimed: number[];
   passPremiumClaimed: number[];
+  eventPassPeriodBiweek?: number | null;
+  eventPassUnlockedBiweek?: number | null;
+  eventPassFreeClaimed?: number[];
+  eventPassPremiumClaimed?: number[];
+  triggeredPack?: TriggeredPackState | null;
   permStatBadges: Record<string, number>;
   dayOffset: number;
 }
@@ -63,6 +80,8 @@ export interface SaveDataV6 {
   achievements?: AchievementSaveData | null;
   loadouts?: LoadoutSaveData | null;
   idleOptions?: IdleOptionsSaveData | null;
+  ads?: AdSaveData | null;
+  leaderboard?: LeaderboardSaveData | null;
 }
 
 export interface SaveDataV5 {
@@ -84,6 +103,8 @@ export interface SaveDataV5 {
   achievements?: AchievementSaveData | null;
   loadouts?: LoadoutSaveData | null;
   idleOptions?: IdleOptionsSaveData | null;
+  ads?: AdSaveData | null;
+  leaderboard?: LeaderboardSaveData | null;
 }
 
 export interface SaveDataV4 {
@@ -154,6 +175,8 @@ export interface ParsedSaveState {
   achievements: AchievementSaveData | null;
   loadouts: LoadoutSaveData | null;
   idleOptions: IdleOptionsSaveData | null;
+  ads: AdSaveData | null;
+  leaderboard: LeaderboardSaveData | null;
   offlineReward: OfflineRewardInfo | null;
 }
 
@@ -202,6 +225,8 @@ export function parseSaveData(initialSave?: AnySaveData | null, now = Date.now()
   const achievements = initialSave.version === 6 ? (initialSave.achievements ?? null) : null;
   const loadouts = initialSave.version === 6 ? (initialSave.loadouts ?? null) : null;
   const idleOptions = initialSave.version === 6 ? (initialSave.idleOptions ?? null) : null;
+  const ads = initialSave.version === 6 ? (initialSave.ads ?? null) : null;
+  const leaderboard = initialSave.version === 6 ? (initialSave.leaderboard ?? null) : null;
   const offlineCapMinutes = shop?.privileges?.offlineCap12h ? 720 : 480;
 
   return {
@@ -221,6 +246,8 @@ export function parseSaveData(initialSave?: AnySaveData | null, now = Date.now()
     achievements,
     loadouts,
     idleOptions,
+    ads,
+    leaderboard,
     offlineReward: computeOfflineReward(stageIndex, initialSave.savedAt, now, offlineCapMinutes),
   };
 }

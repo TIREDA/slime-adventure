@@ -216,6 +216,35 @@ export function createDeepSeaBoard(round = 1): DeepSeaTile[] {
   return list.map((t, idx) => ({ ...t, index: idx }));
 }
 
+export interface TowerSeasonAffix {
+  id: string;
+  name: string;
+  desc: string;
+}
+
+export const TOWER_SEASON_AFFIXES: TowerSeasonAffix[] = [
+  { id: 'skill_surge', name: '奥术涌动季', desc: '主动技能与元素 Combo 构筑表现更突出' },
+  { id: 'crit_fury', name: '狂暴会心季', desc: '高暴击率与暴伤遗物流派爬塔效率提升' },
+  { id: 'companion_rally', name: '萌宠协战季', desc: '同种族同伴羁绊与进化形态优势放大' },
+  { id: 'boss_breaker', name: '破甲攻坚季', desc: 'Boss 增伤与双特性预设切盘收益最高' },
+];
+
+export interface TowerSeasonMilestone {
+  deltaFloors: number;
+  gems: number;
+  reforgeStones: number;
+  traitPoints: number;
+  forks: number;
+}
+
+export const TOWER_SEASON_MILESTONES: TowerSeasonMilestone[] = [
+  { deltaFloors: 5, gems: 250, reforgeStones: 3, traitPoints: 30, forks: 25 },
+  { deltaFloors: 15, gems: 450, reforgeStones: 6, traitPoints: 60, forks: 45 },
+  { deltaFloors: 30, gems: 750, reforgeStones: 10, traitPoints: 100, forks: 75 },
+  { deltaFloors: 50, gems: 1200, reforgeStones: 16, traitPoints: 160, forks: 110 },
+  { deltaFloors: 80, gems: 1800, reforgeStones: 24, traitPoints: 240, forks: 160 },
+];
+
 export interface EventSchedulerSaveData {
   lastUtc8Day: number;
   lastUtc8Week: number;
@@ -224,6 +253,8 @@ export interface EventSchedulerSaveData {
   debugWeekOffset: number;
   debugBiweekOffset: number;
   towerFloor: number;
+  towerSeasonBaseFloor?: number;
+  towerSeasonClaimed?: number[];
   trialClearedDay: number;
   weeklyScore: number;
   weeklyClaimed: number[];
@@ -239,6 +270,7 @@ export interface EventSchedulerSaveData {
   dragonEggProgress?: number;
   dragonHatchedCount?: number;
   eventTokens: number;
+  eventPassScore?: number;
   eventShopBought: Record<string, number>;
   mythicShards: number;
 }
@@ -274,6 +306,8 @@ export class EventScheduler {
   public debugBiweekOffset = 0;
 
   public towerFloor = 1;
+  public towerSeasonBaseFloor = 1;
+  public towerSeasonClaimed: number[] = [];
   public trialClearedDay = -1;
   public weeklyScore = 0;
   public weeklyClaimed: number[] = [];
@@ -290,6 +324,7 @@ export class EventScheduler {
   public dragonEggProgress = 0;
   public dragonHatchedCount = 0;
   public eventTokens = 0;
+  public eventPassScore = 0;
   public eventShopBought: Record<string, number> = {};
   public mythicShards = 0;
 
@@ -306,6 +341,8 @@ export class EventScheduler {
       this.lastUtc8Week = saved.lastUtc8Week ?? curWeek;
       this.lastUtc8Biweek = saved.lastUtc8Biweek ?? curBiweek;
       this.towerFloor = Math.max(1, Math.min(1001, saved.towerFloor ?? 1));
+      this.towerSeasonBaseFloor = Math.max(1, Math.min(this.towerFloor, saved.towerSeasonBaseFloor ?? this.towerFloor));
+      this.towerSeasonClaimed = Array.isArray(saved.towerSeasonClaimed) ? [...saved.towerSeasonClaimed] : [];
       this.trialClearedDay = saved.trialClearedDay ?? -1;
       this.weeklyScore = Math.max(0, saved.weeklyScore ?? 0);
       this.weeklyClaimed = Array.isArray(saved.weeklyClaimed) ? [...saved.weeklyClaimed] : [];
@@ -324,6 +361,7 @@ export class EventScheduler {
       this.dragonEggProgress = Math.max(0, Math.min(99, saved.dragonEggProgress ?? 0));
       this.dragonHatchedCount = Math.max(0, saved.dragonHatchedCount ?? 0);
       this.eventTokens = Math.max(0, saved.eventTokens ?? 0);
+      this.eventPassScore = Math.max(0, saved.eventPassScore ?? 0);
       this.eventShopBought = { ...(saved.eventShopBought ?? {}) };
       this.mythicShards = Math.max(0, saved.mythicShards ?? 0);
     } else {
@@ -342,6 +380,8 @@ export class EventScheduler {
       debugWeekOffset: this.debugWeekOffset,
       debugBiweekOffset: this.debugBiweekOffset,
       towerFloor: this.towerFloor,
+      towerSeasonBaseFloor: this.towerSeasonBaseFloor,
+      towerSeasonClaimed: [...this.towerSeasonClaimed],
       trialClearedDay: this.trialClearedDay,
       weeklyScore: this.weeklyScore,
       weeklyClaimed: [...this.weeklyClaimed],
@@ -357,6 +397,7 @@ export class EventScheduler {
       dragonEggProgress: this.dragonEggProgress,
       dragonHatchedCount: this.dragonHatchedCount,
       eventTokens: this.eventTokens,
+      eventPassScore: this.eventPassScore,
       eventShopBought: { ...this.eventShopBought },
       mythicShards: this.mythicShards,
     };
@@ -417,10 +458,41 @@ export class EventScheduler {
       this.dragonEggProgress = 0;
       this.dragonHatchedCount = 0;
       this.diceCount += 5;
+      this.eventPassScore = 0;
       this.eventShopBought = {};
+      this.towerSeasonBaseFloor = this.towerFloor;
+      this.towerSeasonClaimed = [];
     }
 
     return { dayChanged, weekChanged, biweekChanged };
+  }
+
+  public getTowerSeasonInfo(nowMs = Date.now()): {
+    seasonId: number;
+    affix: TowerSeasonAffix;
+    seasonProgress: number;
+    claimed: number[];
+    milestones: TowerSeasonMilestone[];
+  } {
+    const seasonId = this.getCurrentBiweekIndex(nowMs);
+    const idx = ((seasonId % TOWER_SEASON_AFFIXES.length) + TOWER_SEASON_AFFIXES.length) % TOWER_SEASON_AFFIXES.length;
+    return {
+      seasonId,
+      affix: TOWER_SEASON_AFFIXES[idx],
+      seasonProgress: Math.max(0, this.towerFloor - this.towerSeasonBaseFloor),
+      claimed: [...this.towerSeasonClaimed],
+      milestones: TOWER_SEASON_MILESTONES,
+    };
+  }
+
+  public claimTowerSeasonMilestone(index: number): TowerSeasonMilestone | null {
+    const ms = TOWER_SEASON_MILESTONES[index];
+    const progress = Math.max(0, this.towerFloor - this.towerSeasonBaseFloor);
+    if (!ms || this.towerSeasonClaimed.includes(index) || progress < ms.deltaFloors) {
+      return null;
+    }
+    this.towerSeasonClaimed.push(index);
+    return ms;
   }
 
   public recordWeeklyProgress(type: WeeklyEventType, delta: number, nowMs = Date.now()): void {
@@ -498,6 +570,7 @@ export class EventScheduler {
     }
 
     this.eventTokens += tokensGained;
+    this.eventPassScore += tokensGained;
 
     return {
       ok: true,
@@ -557,6 +630,7 @@ export class EventScheduler {
     }
 
     this.eventTokens += tokensGained;
+    this.eventPassScore += tokensGained;
     return {
       ok: true,
       tile: revealedTile,
@@ -590,6 +664,7 @@ export class EventScheduler {
     const forksGained = isCrit ? 25 : 10;
     if (isCrit) this.goblinCombo = 0;
     this.eventTokens += tokensGained;
+    this.eventPassScore += tokensGained;
     return {
       ok: true,
       isCrit,
@@ -645,6 +720,7 @@ export class EventScheduler {
     }
 
     this.eventTokens += tokensGained;
+    this.eventPassScore += tokensGained;
     return {
       ok: true,
       resonance,

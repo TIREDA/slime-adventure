@@ -12,6 +12,8 @@ import {
   isRewardEmpty,
 } from './AchievementSystem';
 import { AchievementReward } from '../data/achievements';
+import { AD_DAILY_GEM_TIERS, AdAdapter, AdPlacementId, AdSystem, MockAdAdapter } from './AdSystem';
+import { LeaderboardId, LeaderboardSystem } from './LeaderboardSystem';
 import {
   BattleAnalytics,
   BattleAnalyticsSnapshot,
@@ -354,6 +356,8 @@ export class BattleEngine {
   public readonly achievements: AchievementSystem;
   public readonly analytics: BattleAnalytics = new BattleAnalytics();
   public readonly loadouts: LoadoutSystem;
+  public readonly ads: AdSystem;
+  public readonly leaderboard: LeaderboardSystem;
 
   public stageIndex = 1;
   public maxStageReached = 1;
@@ -428,6 +432,8 @@ export class BattleEngine {
       this.eventScheduler = new EventScheduler(parsed.events);
       this.achievements = new AchievementSystem(parsed.achievements);
       this.loadouts = new LoadoutSystem(parsed.loadouts);
+      this.ads = new AdSystem(parsed.ads, this.shop.getCurrentDayKey());
+      this.leaderboard = new LeaderboardSystem(parsed.leaderboard);
       this.autoRetryBoss = Boolean(parsed.idleOptions?.autoRetryBoss);
       this.pendingOfflineReward = parsed.offlineReward;
     } else {
@@ -440,6 +446,8 @@ export class BattleEngine {
       this.eventScheduler = new EventScheduler(null);
       this.achievements = new AchievementSystem(null);
       this.loadouts = new LoadoutSystem(null);
+      this.ads = new AdSystem(null, this.shop.getCurrentDayKey());
+      this.leaderboard = new LeaderboardSystem(null);
     }
 
     this.eventScheduler.syncClock();
@@ -461,9 +469,11 @@ export class BattleEngine {
     });
     this.events.on('stageCleared', () => {
       this.analytics.finishBossFight();
+      this.shop.recordBossOutcome(this.stageIndex, true);
     });
     this.events.on('bossFailed', () => {
       this.analytics.finishBossFight();
+      this.shop.recordBossOutcome(this.stageIndex, false);
     });
     // 老存档静默追溯点亮已达成成就，不弹刷屏提示
     this.syncAchievements(true);
@@ -490,6 +500,8 @@ export class BattleEngine {
       achievements: this.achievements.exportSave(),
       loadouts: this.loadouts.exportSave(),
       idleOptions: { autoRetryBoss: this.autoRetryBoss },
+      ads: this.ads.exportSave(),
+      leaderboard: this.leaderboard.exportSave(),
     };
   }
 
@@ -663,6 +675,18 @@ export class BattleEngine {
             }
             notes.push(`全副本钥匙 +${r.amount}`);
             break;
+          case 'reforgeStones':
+            this.collection.reforgeStones += r.amount;
+            notes.push(`重铸石 +${r.amount}`);
+            break;
+          case 'dice':
+            this.eventScheduler.diceCount += r.amount;
+            notes.push(`活动行动点 +${r.amount}`);
+            break;
+          case 'eventTokens':
+            this.eventScheduler.eventTokens += r.amount;
+            notes.push(`活动代币 +${r.amount}`);
+            break;
         }
       } else if (r.type === 'collection_item') {
         this.collection.grantItem(r.itemId, r.amount);
@@ -692,6 +716,8 @@ export class BattleEngine {
             this.meta.dungeons[d.id].keys += 1;
           }
           notes.push('每日副本钥匙上限 +1');
+        } else if (r.privilege === 'adFree') {
+          notes.push('全游戏免广告直领已激活');
         }
       } else if (r.type === 'perm_stat_badge') {
         needRecompute = true;
@@ -699,7 +725,9 @@ export class BattleEngine {
       } else if (r.type === 'monthly_card') {
         notes.push(`月卡有效期 +${r.days} 天`);
       } else if (r.type === 'stage_pass_unlock') {
-        notes.push('推关战令进阶轨已解锁');
+        notes.push(`推关战令 S${r.tier ?? 1} 进阶轨已解锁`);
+      } else if (r.type === 'event_pass_unlock') {
+        notes.push('当期 14 天活动战令进阶轨已解锁');
       }
     }
 
@@ -712,9 +740,13 @@ export class BattleEngine {
     productId: string,
     adapter: PaymentAdapter = new MockPaymentAdapter('paid')
   ): Promise<{ ok: boolean; payment?: PaymentResult; msg: string }> {
-    const order = this.shop.createOrder(productId);
+    const shopCtx = {
+      currentBiweek: this.eventScheduler.getCurrentBiweekIndex(),
+      maxStageReached: this.maxStageReached,
+    };
+    const order = this.shop.createOrder(productId, Date.now(), shopCtx);
     if (!order) {
-      const check = this.shop.canPurchase(productId);
+      const check = this.shop.canPurchase(productId, shopCtx);
       return { ok: false, msg: check.reason ?? '无法购买该商品' };
     }
     const payment = await adapter.requestPayment(order);
@@ -726,7 +758,10 @@ export class BattleEngine {
   }
 
   public fulfillShopPurchase(productId: string): { ok: boolean; msg: string } {
-    const res = this.shop.fulfillOrder(productId);
+    const res = this.shop.fulfillOrder(productId, {
+      currentBiweek: this.eventScheduler.getCurrentBiweekIndex(),
+      maxStageReached: this.maxStageReached,
+    });
     if (!res.ok) return { ok: false, msg: res.reason ?? '发货失败' };
     const notes = this.applyShopRewards(res.rewards);
     const doubleTag = res.triggeredFirstDouble ? '（含首充双倍）' : '';
@@ -753,8 +788,115 @@ export class BattleEngine {
 
   public simulateNextDay(): string {
     const nextDay = this.shop.advanceTestDay();
+    this.ads.syncDay(nextDay);
     this.refillDungeonKeys();
-    return `已模拟跨天至 ${nextDay}，月卡与每日副本钥匙已刷新！`;
+    return `已模拟跨天至 ${nextDay}，月卡、激励视频次数与每日副本钥匙已刷新！`;
+  }
+
+  public claimEventPassMilestone(tierIndex: number, track: 'free' | 'premium'): { ok: boolean; msg: string } {
+    this.eventScheduler.syncClock();
+    const biweek = this.eventScheduler.getCurrentBiweekIndex();
+    const res = this.shop.claimEventPass(tierIndex, track, this.eventScheduler.eventPassScore, biweek);
+    if (!res.ok) return { ok: false, msg: res.reason ?? '无法领取' };
+    const notes = this.applyShopRewards(res.rewards);
+    return { ok: true, msg: `活动战令奖励已到账：${notes.join('，')}` };
+  }
+
+  public claimTowerSeasonMilestone(index: number): { ok: boolean; msg: string } {
+    const ms = this.eventScheduler.claimTowerSeasonMilestone(index);
+    if (!ms) return { ok: false, msg: '未达成赛季爬塔层数或已领取' };
+    this.gems += ms.gems;
+    this.collection.reforgeStones += ms.reforgeStones;
+    this.endgame.traitPoints += ms.traitPoints;
+    this.meta.forks += ms.forks;
+    return {
+      ok: true,
+      msg: `魔塔赛季奖：钻石 +${ms.gems}、重铸石 +${ms.reforgeStones}、洗练点 +${ms.traitPoints}、叉子 +${ms.forks}`,
+    };
+  }
+
+  /**
+   * 统一激励视频发奖入口（持有永恒祝福特权卡时自动免广直领）
+   */
+  public async claimAdPlacement(
+    placement: AdPlacementId,
+    options?: { dungeonId?: DungeonId; pool?: PoolType; offlineGoldBonus?: BigNumber },
+    adapter: AdAdapter = new MockAdAdapter('completed')
+  ): Promise<{ ok: boolean; bypassedAd: boolean; msg: string }> {
+    const dayKey = this.shop.getCurrentDayKey();
+    const res = await this.ads.consumePlacement(placement, dayKey, this.shop.isAdFree(), adapter);
+    if (!res.ok) return { ok: false, bypassedAd: false, msg: res.reason ?? '领取失败' };
+
+    const tag = res.bypassedAd ? '【免广直领】' : '【激励视频】';
+    if (placement === 'blessing_refill') {
+      this.activateBlessing('atk');
+      this.activateBlessing('gold');
+      this.activateBlessing('aspd');
+      return { ok: true, bypassedAd: res.bypassedAd, msg: `${tag}三大祝福已全部续满 30 分钟` };
+    }
+    if (placement === 'offline_double') {
+      const bonus = options?.offlineGoldBonus ?? this.pendingOfflineReward?.gold ?? getMonsterStats(this.stageIndex, false).goldDrop.mul(40);
+      this.gold = this.gold.add(bonus);
+      return { ok: true, bypassedAd: res.bypassedAd, msg: `${tag}离线收益翻倍补发金币 +${bonus.format()}` };
+    }
+    if (placement === 'dungeon_extra_key') {
+      const targetId = options?.dungeonId ?? 'boss_rush';
+      this.meta.dungeons[targetId].keys += 1;
+      const def = DUNGEON_CATALOG.find((d) => d.id === targetId);
+      return { ok: true, bypassedAd: res.bypassedAd, msg: `${tag}「${def?.name ?? targetId}」钥匙 +1` };
+    }
+    if (placement === 'summon_free_pull') {
+      const pool = options?.pool ?? 'equip';
+      this.summon.addTickets(pool, 1);
+      const summary = this.pullGachaDetailed(pool, 1);
+      const name = summary?.items[0]?.name ?? '随机图鉴';
+      return { ok: true, bypassedAd: res.bypassedAd, msg: `${tag}免费单抽获得【${name}】` };
+    }
+    const gemAmount = AD_DAILY_GEM_TIERS[Math.min(res.usedIndex, AD_DAILY_GEM_TIERS.length - 1)] ?? 100;
+    this.gems += gemAmount;
+    return { ok: true, bypassedAd: res.bypassedAd, msg: `${tag}免费钻石补给 +${gemAmount}` };
+  }
+
+  private getLeaderboardContext(boardId: LeaderboardId): { periodId: number; score: number } {
+    this.eventScheduler.syncClock();
+    if (boardId === 'world_boss') {
+      return {
+        periodId: this.eventScheduler.getCurrentWeekIndex(),
+        score: this.eventScheduler.getActiveWeeklyEvent().type === 'world_boss'
+          ? this.eventScheduler.weeklyScore
+          : Math.max(0, 3 - this.eventScheduler.worldBossAttemptsToday),
+      };
+    }
+    if (boardId === 'biweekly_event') {
+      return {
+        periodId: this.eventScheduler.getCurrentBiweekIndex(),
+        score: this.eventScheduler.eventPassScore,
+      };
+    }
+    return {
+      periodId: this.eventScheduler.getCurrentBiweekIndex(),
+      score: Math.max(0, this.eventScheduler.towerFloor - 1),
+    };
+  }
+
+  public getLeaderboardView(boardId: LeaderboardId) {
+    const ctx = this.getLeaderboardContext(boardId);
+    return this.leaderboard.getBoardView(boardId, ctx.periodId, this.meta.activeSlimeId, ctx.score);
+  }
+
+  public claimLeaderboardReward(boardId: LeaderboardId): { ok: boolean; msg: string } {
+    const ctx = this.getLeaderboardContext(boardId);
+    const res = this.leaderboard.claimPeriodReward(boardId, ctx.periodId, this.meta.activeSlimeId, ctx.score);
+    if (!res.ok || !res.reward) return { ok: false, msg: res.reason ?? '无法领取' };
+    this.gems += res.reward.gems;
+    this.collection.reforgeStones += res.reward.reforgeStones;
+    this.endgame.traitPoints += res.reward.traitPoints;
+    const titleNote = res.reward.titleName ? `、称号【${res.reward.titleName}】` : '';
+    const promoNote = res.promotedTo ? `（晋级至 ${res.promotedTo} 组）` : '';
+    return {
+      ok: true,
+      msg: `榜单第 ${res.rank} 名结算：钻石 +${res.reward.gems}、重铸石 +${res.reward.reforgeStones}、洗练点 +${res.reward.traitPoints}${titleNote}${promoNote}`,
+    };
   }
 
   public unlockOrUpgradeRelic(id: string): { ok: boolean; msg: string } {

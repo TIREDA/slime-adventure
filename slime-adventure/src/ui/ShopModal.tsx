@@ -1,7 +1,13 @@
 import { useState } from 'react';
+import { AD_PLACEMENTS, AdPlacementId, MockAdAdapter } from '../core/AdSystem';
 import { BattleEngine } from '../core/BattleEngine';
 import { MockPaymentAdapter, PaymentOrder } from '../core/ShopSystem';
-import { SHOP_CATALOG, STAGE_PASS_MILESTONES, ShopCategory } from '../data/shop';
+import {
+  EVENT_PASS_MILESTONES,
+  SHOP_CATALOG,
+  STAGE_PASS_TIERS,
+  ShopCategory,
+} from '../data/shop';
 
 interface ShopModalProps {
   engine: BattleEngine;
@@ -23,11 +29,28 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
       ? 'pass' : 'featured'
   );
   const [pendingOrder, setPendingOrder] = useState<PaymentOrder | null>(null);
+  const [selectedPassTier, setSelectedPassTier] = useState<number>(1);
+  const [passSubTab, setPassSubTab] = useState<'stage' | 'event'>('stage');
+
+  const dayKey = engine.shop.getCurrentDayKey();
+  const isAdFree = engine.shop.isAdFree();
+  const activeRescue = engine.shop.getActiveRescuePack();
+  const currentBiweek = engine.eventScheduler.getCurrentBiweekIndex();
+  const eventPassUnlocked = engine.shop.isEventPassPremiumUnlocked(currentBiweek);
+  const activeTierDef = STAGE_PASS_TIERS.find((t) => t.tier === selectedPassTier) ?? STAGE_PASS_TIERS[0];
+  const activeTierPremiumUnlocked = engine.shop.isStagePassTierUnlocked(activeTierDef.tier);
+
+  const handleClaimAd = async (placement: AdPlacementId) => {
+    const res = await engine.claimAdPlacement(placement, {}, new MockAdAdapter('completed'));
+    onMutate(res.msg);
+  };
+
+  const shopCtx = { currentBiweek, maxStageReached };
 
   const handleOpenCheckout = (productId: string) => {
-    const order = engine.shop.createOrder(productId);
+    const order = engine.shop.createOrder(productId, Date.now(), shopCtx);
     if (!order) {
-      const check = engine.shop.canPurchase(productId);
+      const check = engine.shop.canPurchase(productId, shopCtx);
       onMutate(check.reason ?? '无法购买');
       return;
     }
@@ -42,7 +65,12 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
     onMutate(res.msg);
   };
 
-  const products = SHOP_CATALOG.filter((p) => p.category === tab);
+  const products = SHOP_CATALOG.filter((p) => {
+    if (tab === 'pass') {
+      return passSubTab === 'stage' ? p.id === activeTierDef.productId : p.id === 'event_pass_premium';
+    }
+    return p.category === tab;
+  });
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -82,6 +110,128 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
         </div>
 
         <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, paddingRight: 2 }}>
+          {/* 激活中的卡关破局包 */}
+          {tab === 'featured' && activeRescue && (
+            <div
+              style={{
+                border: '1px solid #f59e0b',
+                borderRadius: 10,
+                padding: '8px 10px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <div style={{ fontSize: 12 }}>
+                <strong>[限时破局] {activeRescue.product.name}</strong> · 剩 {Math.ceil(activeRescue.remainingSec / 60)} 分
+                <div style={{ opacity: 0.78 }}>{activeRescue.product.subtitle}</div>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="mini-action-btn"
+                  onClick={() => handleOpenCheckout(activeRescue.product.id)}
+                >
+                  ¥{activeRescue.product.priceCny}
+                </button>
+                <button
+                  type="button"
+                  className="mini-action-btn secondary"
+                  onClick={() => {
+                    engine.shop.dismissRescuePack();
+                    onMutate('已暂闭破局补给提示');
+                  }}
+                >
+                  略过
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 激励视频 / 免广直领补给区 */}
+          {tab === 'featured' && (
+            <div
+              style={{
+                border: '1px solid #d6c5b3',
+                borderRadius: 10,
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                fontSize: 12,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong>每日免费补给（{isAdFree ? '永恒特权·免广直领' : '激励视频'}）</strong>
+                <span style={{ opacity: 0.75 }}>
+                  下档钻石 +{engine.ads.getNextDailyGemReward(dayKey)}
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {(
+                  [
+                    'shop_daily_gems',
+                    'blessing_refill',
+                    'offline_double',
+                    'dungeon_extra_key',
+                    'summon_free_pull',
+                  ] as AdPlacementId[]
+                ).map(
+                  (pid) => {
+                    const rem = engine.ads.getRemaining(pid, dayKey);
+                    return (
+                      <button
+                        key={pid}
+                        type="button"
+                        className="mini-action-btn secondary"
+                        disabled={rem <= 0}
+                        onClick={() => void handleClaimAd(pid)}
+                      >
+                        {AD_PLACEMENTS[pid].name} ({rem}/{AD_PLACEMENTS[pid].dailyLimit})
+                      </button>
+                    );
+                  }
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 战令子切换（接力推关 S1~S4 / 14 天活动战令） */}
+          {tab === 'pass' && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <button
+                type="button"
+                className={`mini-action-btn ${passSubTab === 'stage' ? '' : 'secondary'}`}
+                onClick={() => setPassSubTab('stage')}
+              >
+                接力推关战令
+              </button>
+              <button
+                type="button"
+                className={`mini-action-btn ${passSubTab === 'event' ? '' : 'secondary'}`}
+                onClick={() => setPassSubTab('event')}
+              >
+                14 天活动战令（{engine.eventScheduler.eventPassScore} 分）
+              </button>
+              {passSubTab === 'stage' &&
+                STAGE_PASS_TIERS.map((t) => {
+                  const unlocked = maxStageReached >= t.unlockMinStage;
+                  return (
+                    <button
+                      key={t.tier}
+                      type="button"
+                      className={`mini-action-btn ${selectedPassTier === t.tier ? '' : 'secondary'}`}
+                      disabled={!unlocked}
+                      onClick={() => setSelectedPassTier(t.tier)}
+                    >
+                      S{t.tier} {unlocked ? '' : `(需 ${t.unlockMinStage} 关)`}
+                    </button>
+                  );
+                })}
+            </div>
+          )}
+
           {/* 月卡每日领取条 */}
           {tab === 'featured' && engine.shop.monthlyCardDaysLeft > 0 && (
             <div
@@ -113,7 +263,7 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
 
           {/* 商品列表 */}
           {products.map((p) => {
-            const check = engine.shop.canPurchase(p.id);
+            const check = engine.shop.canPurchase(p.id, shopCtx);
             const hasDouble = engine.shop.isFirstDoubleAvailable(p.id);
             return (
               <div
@@ -140,9 +290,10 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
             );
           })}
 
-          {/* 推关战令 10 档里程碑 */}
+          {/* 接力推关战令 10 档里程碑 */}
           {tab === 'pass' &&
-            STAGE_PASS_MILESTONES.map((m) => {
+            passSubTab === 'stage' &&
+            activeTierDef.milestones.map((m) => {
               const reached = maxStageReached >= m.stageIndex;
               const freeClaimed = engine.shop.passFreeClaimed.has(m.stageIndex);
               const premClaimed = engine.shop.passPremiumClaimed.has(m.stageIndex);
@@ -179,13 +330,65 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
                     <button
                       type="button"
                       className="mini-action-btn"
-                      disabled={!reached || !engine.shop.passPremiumUnlocked || premClaimed}
+                      disabled={!reached || !activeTierPremiumUnlocked || premClaimed}
                       onClick={() => {
                         const res = engine.claimStagePassMilestone(m.stageIndex, 'premium');
                         onMutate(res.msg);
                       }}
                     >
-                      {premClaimed ? '进阶已领' : engine.shop.passPremiumUnlocked ? '领进阶' : '需解锁'}
+                      {premClaimed ? '进阶已领' : activeTierPremiumUnlocked ? '领进阶' : '需解锁'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+          {/* 14 天活动战令 10 档里程碑 */}
+          {tab === 'pass' &&
+            passSubTab === 'event' &&
+            EVENT_PASS_MILESTONES.map((m) => {
+              const reached = engine.eventScheduler.eventPassScore >= m.requiredScore;
+              const freeClaimed = engine.shop.eventPassFreeClaimed.has(m.tierIndex);
+              const premClaimed = engine.shop.eventPassPremiumClaimed.has(m.tierIndex);
+              return (
+                <div
+                  key={m.tierIndex}
+                  style={{
+                    border: '1px solid #d6c5b3',
+                    borderRadius: 10,
+                    padding: '6px 10px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 12,
+                  }}
+                >
+                  <strong>
+                    第 {m.tierIndex + 1} 档 · {m.requiredScore} 活动分 {reached ? '✓' : '(未达)'}
+                  </strong>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="mini-action-btn secondary"
+                      disabled={!reached || freeClaimed}
+                      onClick={() => {
+                        const res = engine.claimEventPassMilestone(m.tierIndex, 'free');
+                        onMutate(res.msg);
+                      }}
+                    >
+                      {freeClaimed ? '免费已领' : '领免费'}
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-action-btn"
+                      disabled={!reached || !eventPassUnlocked || premClaimed}
+                      onClick={() => {
+                        const res = engine.claimEventPassMilestone(m.tierIndex, 'premium');
+                        onMutate(res.msg);
+                      }}
+                    >
+                      {premClaimed ? '进阶已领' : eventPassUnlocked ? '领进阶' : '需解锁'}
                     </button>
                   </div>
                 </div>
