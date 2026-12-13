@@ -7,6 +7,8 @@ class SoundFXEngine {
   public bgmEnabled = true;
   private lastHitTime = 0;
   private lastCoinTime = 0;
+  private lastShootTime = 0;
+  private lastSlashTime = 0;
   private bgmTimer: number | null = null;
   private bgmStep = 0;
 
@@ -119,20 +121,38 @@ class SoundFXEngine {
     if (highRarity) this.haptic(25);
   }
 
-  public playShoot(isCrit: boolean): void {
+  public playShoot(isCrit: boolean, template?: string): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (now - this.lastShootTime < 0.04) return;
+    this.lastShootTime = now;
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = isCrit ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(isCrit ? 520 : 380, now);
-    osc.frequency.exponentialRampToValueAtTime(isCrit ? 980 : 620, now + 0.065);
-    gain.gain.setValueAtTime(isCrit ? 0.09 : 0.055, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    if (template === 'laser') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(isCrit ? 980 : 760, now);
+      osc.frequency.exponentialRampToValueAtTime(isCrit ? 1560 : 1240, now + 0.055);
+    } else if (template === 'sword_wave') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(isCrit ? 540 : 420, now);
+      osc.frequency.exponentialRampToValueAtTime(210, now + 0.075);
+    } else if (template === 'thunder_lance') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(isCrit ? 720 : 560, now);
+      osc.frequency.exponentialRampToValueAtTime(280, now + 0.055);
+    } else {
+      osc.type = isCrit ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(isCrit ? 520 : 380, now);
+      osc.frequency.exponentialRampToValueAtTime(isCrit ? 980 : 620, now + 0.065);
+    }
+    const vol = template === 'thunder_lance' ? 0.045 : isCrit ? 0.08 : 0.05;
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.075);
+    osc.stop(now + 0.08);
   }
 
   public playHit(isCrit: boolean): void {
@@ -263,6 +283,66 @@ class SoundFXEngine {
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.18);
+  }
+
+  /** 斩击/物理技能风切音效 */
+  public playSlash(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.lastSlashTime < 0.045) return;
+    this.lastSlashTime = now;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(680, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.11);
+    gain.gain.setValueAtTime(0.065, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.125);
+  }
+
+  /** 奥术/元素共鸣闪耀音效 */
+  public playArcaneResonance(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [659.25, 987.77, 1318.51];
+    notes.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.04;
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.065, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    });
+  }
+
+  /** 圣愈/光环铃音 */
+  public playHealChime(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [783.99, 1046.5, 1318.51];
+    notes.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.05;
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.055, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
   }
 
   /** 蓄力升调滤波器扫描（Sweep），用于红/彩特写前摇 */

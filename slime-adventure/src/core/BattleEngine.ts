@@ -153,6 +153,7 @@ export interface ProjectileEntity {
   color: number;
   damage: BigNumber;
   isCrit: boolean;
+  template?: ProjectileTemplate;
 }
 
 export interface DungeonResultModalInfo {
@@ -1876,6 +1877,7 @@ export class BattleEngine {
         color: this.rageTimer > 0 ? 0xf43f5e : isCrit ? 0xfacc15 : slimeDef.auraColor,
         damage,
         isCrit,
+        template: weaponDef?.projectileTemplate,
       });
     }
 

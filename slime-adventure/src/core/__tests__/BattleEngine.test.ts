@@ -122,5 +122,19 @@ describe('BattleEngine 存档兼容与核心流转', () => {
     const afterRes = endgame.getMultipliers();
     expect(afterRes.atkMult).toBeGreaterThan(afterRelic.atkMult);
   });
+
+  it('主角普攻弹道携带当前穿戴武器的 projectileTemplate', () => {
+    const engine = new BattleEngine(null);
+    engine.collection.grantItem('wp_flame_skill', 1);
+    engine.collection.equipItem('wp_flame_skill');
+
+    for (let i = 0; i < 200 && !engine.projectiles.some((p) => p.source === 'hero'); i++) {
+      engine.tick(0.05);
+    }
+
+    const heroProj = engine.projectiles.find((p) => p.source === 'hero');
+    expect(heroProj).toBeDefined();
+    expect(heroProj?.template).toBe('laser');
+  });
 });
 

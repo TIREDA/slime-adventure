@@ -12,13 +12,16 @@ import {
 } from 'pixi.js';
 import { soundFX } from '../audio/SoundFX';
 import { BattleEngine, CompanionId, GROUND_Y, HERO_X, MonsterEntity, SkillId } from '../core/BattleEngine';
+import { SKILL_CATALOG } from '../data/catalog';
 import { StageTheme, getStageMeta } from '../data/stages';
+import { drawProjectile, getProjectileAccentColor } from './ProjectileRenderer';
 import { VfxObjectPools, buildJaggedPoints, strokePolyline } from './VfxHelpers';
 import { VfxTexturePack, createVfxTexturePack } from './VfxTextures';
 
 const STAGE_WIDTH = 540;
 const STAGE_HEIGHT = 460;
 const VISUAL_GROUND_Y = GROUND_Y + 76;
+const SKILL_ELEMENT_BY_ID = new Map(SKILL_CATALOG.map((s) => [s.id, s.element]));
 
 interface FloatingTextItem {
   text: Text;
@@ -495,10 +498,14 @@ export class StageRenderer {
 
   private bindEngineEvents(): void {
     this.unsubscribers.push(
-      this.engine.events.on('heroAttacked', ({ isCrit }) => {
+      this.engine.events.on('heroAttacked', ({ isCrit, projectileTemplate, isDoubleShot }) => {
         this.heroAttackAnim = 1;
-        soundFX.playShoot(isCrit);
-        this.spawnStarBurst(HERO_X + 38, VISUAL_GROUND_Y - 40, isCrit ? 0xfacc15 : 0x4ade80, isCrit ? 5 : 2);
+        soundFX.playShoot(isCrit, projectileTemplate);
+        const accent = getProjectileAccentColor(projectileTemplate, isCrit);
+        this.spawnStarBurst(HERO_X + 38, VISUAL_GROUND_Y - 40, accent, isCrit ? 5 : 2);
+        if (isDoubleShot) {
+          this.spawnStarBurst(HERO_X + 26, VISUAL_GROUND_Y - 50, accent, 3);
+        }
       }),
       this.engine.events.on('companionAttacked', ({ id }) => {
         const comp = this.companionViews.get(id);
@@ -571,19 +578,7 @@ export class StageRenderer {
         this.triggerScreenFlash(color, 0.45);
         this.cameraZoom = Math.max(this.cameraZoom, 1.04);
         this.spawnShockwave(HERO_X, VISUAL_GROUND_Y - 30, color, 110);
-        if (slimeId === 'thunder' && targets.length > 0) {
-          soundFX.playLightning();
-          this.spawnChainLightning(targets);
-        } else if (slimeId === 'frost' && targets.length > 0) {
-          soundFX.playFrost();
-          this.spawnFrostNova(targets);
-        } else {
-          soundFX.playMeteor();
-          for (const t of targets) {
-            this.spawnShockwave(t.x, t.y + 12, color, 72);
-            this.spawnStarBurst(t.x, t.y + 6, color, 8);
-          }
-        }
+        this.triggerSlimeUltVfx(slimeId, color, targets);
       }),
       this.engine.events.on('relicProc', ({ kind, label, targets }) => {
         this.spawnDamageText(HERO_X + 18, VISUAL_GROUND_Y - 134, label, true);
@@ -594,7 +589,32 @@ export class StageRenderer {
           soundFX.playCoin();
           this.spawnStarBurst(HERO_X + 32, VISUAL_GROUND_Y - 46, 0xfacc15, 6);
         } else if (kind === 'skill_echo') {
+          soundFX.playArcaneResonance();
           this.spawnShockwave(HERO_X, VISUAL_GROUND_Y - 30, 0xc084fc, 95);
+        } else if (kind === 'counter_wave') {
+          soundFX.playSlash();
+          this.spawnShockwave(HERO_X, VISUAL_GROUND_Y - 26, 0xfb923c, 120);
+          for (const t of targets) {
+            this.spawnSlashArc(t.x, t.y - 10, 1.05, 0xfb923c);
+          }
+        } else if (kind === 'element_resonance') {
+          soundFX.playArcaneResonance();
+          this.triggerScreenFlash(0xc084fc, 0.35);
+          this.spawnShockwave(HERO_X, VISUAL_GROUND_Y - 30, 0x38bdf8, 105);
+          for (const t of targets) {
+            this.spawnStarBurst(t.x, t.y, 0xc084fc, 8);
+          }
+        } else if (kind === 'legion_ult') {
+          soundFX.playUpgrade();
+          this.triggerScreenFlash(0xfacc15, 0.35);
+          this.spawnStarBurst(HERO_X, VISUAL_GROUND_Y - 36, 0xfacc15, 10);
+        } else if (kind === 'boss_execute') {
+          soundFX.playSlash();
+          this.triggerShake(0.18, 7);
+          for (const t of targets) {
+            this.spawnSlashArc(t.x, t.y - 16, 1.45, 0xf43f5e);
+            this.spawnStarBurst(t.x, t.y - 10, 0xf43f5e, 10);
+          }
         }
       }),
       this.engine.events.on('randomEncounter', ({ kind, targets }) => {
@@ -705,6 +725,102 @@ export class StageRenderer {
       soundFX.playFrost();
       this.triggerScreenFlash(0xa3e635, 0.45);
       this.spawnPoisonSwamp(targets);
+    } else {
+      const element = SKILL_ELEMENT_BY_ID.get(skillId) ?? 'arcane';
+      this.triggerElementSkillVfx(element, targets);
+    }
+  }
+
+  private triggerElementSkillVfx(element: string, targets: Array<{ id: number; x: number; y: number }>): void {
+    switch (element) {
+      case 'fire':
+        soundFX.playMeteor();
+        this.triggerScreenFlash(0xf97316, 0.42);
+        for (const t of targets) {
+          this.spawnShockwave(t.x, t.y + 10, 0xf97316, 78);
+          this.spawnStarBurst(t.x, t.y, 0xfb923c, 7);
+        }
+        break;
+      case 'ice':
+        soundFX.playFrost();
+        this.triggerScreenFlash(0x67e8f9, 0.42);
+        this.spawnFrostNova(targets);
+        break;
+      case 'thunder':
+        soundFX.playLightning();
+        this.triggerScreenFlash(0x38bdf8, 0.45);
+        this.triggerShake(0.16, 5);
+        this.spawnChainLightning(targets);
+        break;
+      case 'poison':
+        soundFX.playFrost();
+        this.triggerScreenFlash(0xa3e635, 0.35);
+        this.spawnPoisonSwamp(targets);
+        break;
+      case 'physical':
+        soundFX.playSlash();
+        for (const t of targets) {
+          this.spawnSlashArc(t.x, t.y - 8, 1.15, 0xfef08a);
+          this.spawnStarBurst(t.x, t.y, 0xf8fafc, 5);
+        }
+        break;
+      default:
+        soundFX.playArcaneResonance();
+        this.triggerScreenFlash(0xc084fc, 0.38);
+        this.spawnShockwave(HERO_X, VISUAL_GROUND_Y - 30, 0xc084fc, 95);
+        for (const t of targets) {
+          this.spawnShockwave(t.x, t.y + 8, 0xc084fc, 68);
+          this.spawnStarBurst(t.x, t.y, 0xe879f9, 7);
+        }
+    }
+  }
+
+  private triggerSlimeUltVfx(slimeId: string, color: number, targets: Array<{ id: number; x: number; y: number }>): void {
+    if (targets.length === 0) {
+      soundFX.playHealChime();
+      return;
+    }
+    if (slimeId === 'thunder' || slimeId === 'mech') {
+      soundFX.playLightning();
+      this.spawnChainLightning(targets);
+      return;
+    }
+    if (slimeId === 'frost' || slimeId === 'mermaid' || slimeId === 'traveler') {
+      soundFX.playFrost();
+      this.spawnFrostNova(targets);
+      return;
+    }
+    if (slimeId === 'priest' || slimeId === 'pudding' || slimeId === 'aurora' || slimeId === 'emerald') {
+      soundFX.playHealChime();
+      this.spawnStarBurst(HERO_X, VISUAL_GROUND_Y - 36, color, 10);
+      for (const t of targets) {
+        this.spawnShockwave(t.x, t.y + 10, color, 68);
+        this.spawnStarBurst(t.x, t.y + 4, 0xfef08a, 6);
+      }
+      return;
+    }
+    if (slimeId === 'sprout' || slimeId === 'sakura' || slimeId === 'valkyrie') {
+      soundFX.playSlash();
+      for (const t of targets) {
+        this.spawnSlashArc(t.x, t.y - 10, 1.25, color);
+        this.spawnStarBurst(t.x, t.y, color, 7);
+      }
+      return;
+    }
+    if (slimeId === 'venom' || slimeId === 'bat' || slimeId === 'shadow') {
+      soundFX.playFrost();
+      for (const t of targets) {
+        this.spawnSmokeRing(t.x, VISUAL_GROUND_Y - 12, 6, color);
+        this.spawnStarBurst(t.x, t.y + 4, color, 8);
+      }
+      return;
+    }
+    // 烈焰 / 岩铠 / 星界组（flame / dragonkin / archmage / captain / stone / miner / alchemist / echo / genesis）
+    soundFX.playMeteor();
+    this.triggerShake(0.2, 6);
+    for (const t of targets) {
+      this.spawnShockwave(t.x, t.y + 12, color, 78);
+      this.spawnStarBurst(t.x, t.y + 6, color, 9);
     }
   }
 
@@ -1056,26 +1172,12 @@ export class StageRenderer {
     // 4. 怪物与 Boss（含高空砸地登场）
     this.syncMonsters(dt);
 
-    // 5. 魔法弹道 + Bloom 泛光通道同步绘制
+    // 5. 魔法弹道 + Bloom 泛光通道同步绘制（支持 8 套武器弹道模板）
     this.projectileGfx.clear();
     this.projectileBloomGfx.clear();
     for (const p of this.engine.projectiles) {
       const py = p.y + (p.source === 'hero' ? 66 : 76);
-      const r = p.isCrit ? 10 : p.source === 'hero' ? 7 : 5.8;
-      const tailLen = p.isCrit ? 38 : 26;
-
-      this.projectileBloomGfx
-        .moveTo(p.x - tailLen, py)
-        .lineTo(p.x, py)
-        .stroke({ width: r * 2.2, color: p.color, alpha: 0.75, cap: 'round' });
-      this.projectileBloomGfx.circle(p.x, py, r * 1.9).fill({ color: p.color, alpha: 0.85 });
-
-      this.projectileGfx
-        .moveTo(p.x - tailLen * 0.75, py)
-        .lineTo(p.x, py)
-        .stroke({ width: r * 1.15, color: p.color, alpha: 0.65, cap: 'round' });
-      this.projectileGfx.circle(p.x, py, r).fill({ color: p.color });
-      this.projectileGfx.circle(p.x + 1, py - 1, r * 0.55).fill({ color: 0xffffff, alpha: 0.96 });
+      drawProjectile(this.projectileGfx, this.projectileBloomGfx, p, py, this.elapsed);
     }
 
     // 6. 更新所有动态特效
