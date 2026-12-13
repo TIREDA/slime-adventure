@@ -1,0 +1,1502 @@
+import { BigNumber, BigNumberJSON } from './BigNumber';
+import {
+  CollectionSaveData,
+  CollectionSystem,
+  CombatBonuses,
+  EnhanceSummary,
+  GachaPullResult,
+  getScaledBonus,
+} from './CollectionSystem';
+import { EndgameSaveData, EndgameSystem } from './EndgameSystem';
+import { EventBus } from './EventBus';
+import {
+  BuyMode,
+  ComputedStats,
+  StatKey,
+  StatLevels,
+  calculatePurchasePlan,
+  computeHeroStats,
+  createInitialStatLevels,
+} from './GrowthSystem';
+import { MetaProgressSystem, MetaSaveData } from './MetaProgressSystem';
+import { ActiveQuestView, QuestSaveData, QuestSystem } from './QuestSystem';
+import {
+  COMPANION_CATALOG,
+  CompanionId,
+  GACHA_COST_11,
+  GACHA_COST_35,
+  PoolType,
+  SKILL_CATALOG,
+  SkillId,
+} from '../data/catalog';
+import { BlessingId, DUNGEON_CATALOG, DungeonId } from '../data/dungeons';
+import { SLIME_CATALOG, SlimeId } from '../data/slimes';
+import { BOSS_TIME_LIMIT_SEC, WAVES_PER_STAGE, getMonsterStats, getStageMeta } from '../data/stages';
+
+export type BattlePhase = 'MARCHING' | 'FIGHTING' | 'BOSS_FIGHT' | 'DUNGEON_FIGHT';
+export type { CompanionId, DungeonId, SkillId, SlimeId };
+
+export interface ActiveSkillRuntime {
+  id: SkillId;
+  name: string;
+  icon: string;
+  cooldown: number;
+  remaining: number;
+  damageMultiplier: number;
+  accentColor: string;
+}
+
+export interface CompanionRuntime {
+  id: CompanionId;
+  name: string;
+  offsetX: number;
+  offsetY: number;
+  attackInterval: number;
+  attackTimer: number;
+  damageMultiplier: number;
+  projectileColor: number;
+  bodyColor: number;
+  spriteAsset?: string;
+}
+
+export type MonsterVariant = 'normal' | 'elite' | 'golden';
+export type MonsterSpecies = 'goblin' | 'magma' | 'shadow' | 'frost';
+
+export interface MonsterEntity {
+  id: number;
+  isBoss: boolean;
+  variant: MonsterVariant;
+  species: MonsterSpecies;
+  scaleFactor: number;
+  moveSpeedMult: number;
+  name: string;
+  color: number;
+  x: number;
+  y: number;
+  hp: BigNumber;
+  maxHp: BigNumber;
+  atk: BigNumber;
+  goldDrop: BigNumber;
+  gemDrop: number;
+  attackCooldown: number;
+  attackAnimTimer: number;
+  hitFlashTimer: number;
+  knockbackOffset: number;
+  slowTimer: number;
+  isMoving: boolean;
+  alive: boolean;
+}
+
+export interface ProjectileEntity {
+  id: number;
+  source: 'hero' | CompanionId | 'barrage';
+  x: number;
+  y: number;
+  targetId: number;
+  speed: number;
+  color: number;
+  damage: BigNumber;
+  isCrit: boolean;
+}
+
+export interface OfflineRewardInfo {
+  minutes: number;
+  gold: BigNumber;
+}
+
+export interface DungeonResultModalInfo {
+  dungeonId: DungeonId;
+  dungeonName: string;
+  level: number;
+  victory: boolean;
+  gemsGained: number;
+  goldGained: BigNumber;
+  crystalsGained: number;
+  forksGained: number;
+  bonusPulls: GachaPullResult[];
+}
+
+export interface BattleEvents {
+  damageDealt: {
+    targetId: number;
+    x: number;
+    y: number;
+    damage: BigNumber;
+    isCrit: boolean;
+    source: 'hero' | CompanionId | SkillId | 'slime_ult';
+  };
+  monsterKilled: {
+    id: number;
+    x: number;
+    y: number;
+    isBoss: boolean;
+    goldDrop: BigNumber;
+    gemDrop: number;
+  };
+  monsterAttacked: {
+    id: number;
+    x: number;
+    y: number;
+    isBoss: boolean;
+  };
+  heroAttacked: {
+    isCrit: boolean;
+  };
+  companionAttacked: {
+    id: CompanionId;
+  };
+  heroDamaged: {
+    amount: BigNumber;
+  };
+  skillCast: {
+    skillId: SkillId;
+    targets: Array<{ id: number; x: number; y: number }>;
+  };
+  slimeUltimate: {
+    slimeId: SlimeId;
+    skillName: string;
+    color: number;
+    targets: Array<{ id: number; x: number; y: number }>;
+  };
+  relicProc: {
+    kind: 'coin_volley' | 'companion_lightning' | 'skill_echo';
+    label: string;
+    targets: Array<{ id: number; x: number; y: number }>;
+  };
+  randomEncounter: {
+    kind: 'sky_thunder' | 'airdrop' | 'fever';
+    title: string;
+    targets: Array<{ id: number; x: number; y: number }>;
+  };
+  bossWarning: {
+    bossName: string;
+    stageLabel: string;
+  };
+  stageCleared: {
+    stageLabel: string;
+    gemReward: number;
+  };
+  bossFailed: {
+    reason: 'TIMEOUT' | 'DEFEATED';
+  };
+  statUpgraded: {
+    key: StatKey;
+    newLevel: number;
+    levelsGained: number;
+  };
+  [key: string]: unknown;
+}
+
+export interface BattleSnapshot {
+  stageIndex: number;
+  stageLabel: string;
+  themeName: string;
+  phase: BattlePhase;
+  waveIndex: number;
+  wavesPerStage: number;
+  isLooping: boolean;
+  bossTimer: number;
+  bossTimeLimit: number;
+  gold: BigNumber;
+  gems: number;
+  crystals: number;
+  forks: number;
+  heroHp: BigNumber;
+  heroMaxHp: BigNumber;
+  rageActive: boolean;
+  activeSlimeId: SlimeId;
+  stats: ComputedStats;
+  bonuses: CombatBonuses;
+  statLevels: StatLevels;
+  speedMultiplier: 1 | 2;
+  autoSkill: boolean;
+  skills: ActiveSkillRuntime[];
+  quest: ActiveQuestView;
+  pendingOfflineReward: OfflineRewardInfo | null;
+  activeDungeon: { id: DungeonId; name: string; level: number; wave: number; totalWaves: number; timer: number; timeLimit: number } | null;
+  lastDungeonResult: DungeonResultModalInfo | null;
+  activeBoss: { name: string; hp: BigNumber; maxHp: BigNumber } | null;
+}
+
+export interface SaveDataV4 {
+  version: 4;
+  savedAt: number;
+  stageIndex: number;
+  isLooping: boolean;
+  gold: BigNumberJSON;
+  gems: number;
+  statLevels: StatLevels;
+  collection: CollectionSaveData;
+  quests: QuestSaveData;
+  meta: MetaSaveData;
+  endgame: EndgameSaveData;
+}
+
+export interface SaveDataV3 {
+  version: 3;
+  savedAt: number;
+  stageIndex: number;
+  isLooping: boolean;
+  gold: BigNumberJSON;
+  gems: number;
+  statLevels: StatLevels;
+  collection: CollectionSaveData;
+  quests: QuestSaveData;
+  meta: MetaSaveData;
+}
+
+export interface SaveDataV2 {
+  version: 2;
+  savedAt: number;
+  stageIndex: number;
+  isLooping: boolean;
+  gold: BigNumberJSON;
+  gems: number;
+  statLevels: StatLevels;
+  collection: CollectionSaveData;
+  quests: QuestSaveData;
+}
+
+export interface SaveDataV1 {
+  version: 1;
+  savedAt: number;
+  stageIndex: number;
+  isLooping: boolean;
+  gold: BigNumberJSON;
+  gems: number;
+  statLevels: StatLevels;
+}
+
+export const HERO_X = 108;
+export const GROUND_Y = 305;
+const MELEE_STOP_X = HERO_X + 74;
+const ATTACK_RANGE_MAX_X = 485;
+const MARCH_DURATION_SEC = 0.7;
+
+const COMPANION_OFFSETS: Array<{ x: number; y: number }> = [
+  { x: -56, y: -56 },
+  { x: -12, y: -82 },
+  { x: -82, y: -14 },
+  { x: -46, y: -96 },
+  { x: -78, y: -80 },
+];
+
+export class BattleEngine {
+  public readonly events = new EventBus<BattleEvents>();
+  public readonly collection: CollectionSystem;
+  public readonly quests: QuestSystem;
+  public readonly meta: MetaProgressSystem;
+  public readonly endgame: EndgameSystem;
+
+  public stageIndex = 1;
+  public waveIndex = 1;
+  public phase: BattlePhase = 'MARCHING';
+  public isLooping = false;
+  public bossTimer = BOSS_TIME_LIMIT_SEC;
+  public speedMultiplier: 1 | 2 = 1;
+  public autoSkill = true;
+  public rageTimer = 0;
+  public feverTimer = 0;
+  private wavesSinceEncounter = 0;
+
+  public gold: BigNumber = BigNumber.ZERO;
+  public gems = 200;
+  public statLevels: StatLevels = createInitialStatLevels();
+  public bonuses: CombatBonuses;
+  public stats: ComputedStats;
+  public heroHp: BigNumber;
+  public pendingOfflineReward: OfflineRewardInfo | null = null;
+  public lastDungeonResult: DungeonResultModalInfo | null = null;
+
+  public activeDungeon: {
+    id: DungeonId;
+    name: string;
+    level: number;
+    wave: number;
+    totalWaves: number;
+    timer: number;
+    timeLimit: number;
+    damageDealtTotal: BigNumber;
+  } | null = null;
+
+  public activeSkills: ActiveSkillRuntime[] = [];
+  public companions: CompanionRuntime[] = [];
+  public monsters: MonsterEntity[] = [];
+  public projectiles: ProjectileEntity[] = [];
+  public scrollDistance = 0;
+
+  private nextEntityId = 1;
+  private marchTimer = MARCH_DURATION_SEC;
+  private heroAttackTimer = 0;
+  private slimeUltTimer = 3.0;
+  private heroRegenAccum = 0;
+  private heroAttackCount = 0;
+  private companionAttackCount = 0;
+
+  constructor(initialSave?: SaveDataV1 | SaveDataV2 | SaveDataV3 | SaveDataV4 | null) {
+    if (
+      initialSave &&
+      (initialSave.version === 1 ||
+        initialSave.version === 2 ||
+        initialSave.version === 3 ||
+        initialSave.version === 4)
+    ) {
+      this.stageIndex = Math.max(1, initialSave.stageIndex || 1);
+      this.isLooping = Boolean(initialSave.isLooping);
+      this.gold = BigNumber.from(initialSave.gold);
+      this.gems = Math.max(0, Math.floor(initialSave.gems || 0));
+      this.statLevels = { ...createInitialStatLevels(), ...initialSave.statLevels };
+      const hasV2 = initialSave.version === 2 || initialSave.version === 3 || initialSave.version === 4;
+      const hasV3 = initialSave.version === 3 || initialSave.version === 4;
+      this.collection = new CollectionSystem(hasV2 ? initialSave.collection : null);
+      this.quests = new QuestSystem(hasV2 ? initialSave.quests : null);
+      this.meta = new MetaProgressSystem(hasV3 ? initialSave.meta : null);
+      this.endgame = new EndgameSystem(initialSave.version === 4 ? initialSave.endgame : null);
+
+      if (initialSave.savedAt && initialSave.savedAt > 0) {
+        const diffMinutes = Math.floor((Date.now() - initialSave.savedAt) / 60_000);
+        if (diffMinutes >= 1) {
+          const cappedMin = Math.min(480, diffMinutes);
+          const monsterGold = getMonsterStats(this.stageIndex, false).goldDrop;
+          const rewardGold = monsterGold.mul(14 * 0.8 * cappedMin).floor().max(1);
+          this.pendingOfflineReward = { minutes: cappedMin, gold: rewardGold };
+        }
+      }
+    } else {
+      this.collection = new CollectionSystem(null);
+      this.quests = new QuestSystem(null);
+      this.meta = new MetaProgressSystem(null);
+      this.endgame = new EndgameSystem(null);
+    }
+
+    this.bonuses = this.collection.getCombatBonuses();
+    this.stats = this.calculateFinalStats();
+    this.heroHp = this.stats.maxHp;
+    this.syncEquippedLoadout();
+    this.startMarch(false);
+  }
+
+  public exportSave(): SaveDataV4 {
+    return {
+      version: 4,
+      savedAt: Date.now(),
+      stageIndex: this.stageIndex,
+      isLooping: this.isLooping,
+      gold: this.gold.toJSON(),
+      gems: this.gems,
+      statLevels: { ...this.statLevels },
+      collection: this.collection.exportSave(),
+      quests: this.quests.exportSave(),
+      meta: this.meta.exportSave(),
+      endgame: this.endgame.exportSave(),
+    };
+  }
+
+  public unlockOrUpgradeRelic(id: string): { ok: boolean; msg: string } {
+    const res = this.endgame.unlockOrUpgradeRelic(id, this.meta.forks);
+    if (!res.ok) return { ok: false, msg: res.msg };
+    this.meta.forks -= res.spent;
+    this.recomputeStats();
+    return { ok: true, msg: res.msg };
+  }
+
+  public equipRelic(id: string): boolean {
+    if (!this.endgame.equipRelic(id)) return false;
+    this.recomputeStats();
+    return true;
+  }
+
+  public rerollTraits(): { ok: boolean; msg: string } {
+    const res = this.endgame.rerollTraits();
+    if (res.ok) this.recomputeStats();
+    return res;
+  }
+
+  public digMineCell(row: number, col: number, tool: 'pickaxe' | 'bomb' | 'drill'): { ok: boolean; msg: string } {
+    const res = this.endgame.digCell(row, col, tool);
+    if (!res.ok) return { ok: false, msg: res.msg };
+    this.gems += res.gems;
+    this.meta.crystals += res.crystals;
+    this.meta.forks += res.forks;
+    return { ok: true, msg: res.msg };
+  }
+
+  public upgradeResearch(id: string): { ok: boolean; msg: string } {
+    const res = this.endgame.upgradeResearch(id);
+    if (res.ok) this.recomputeStats();
+    return res;
+  }
+
+  public collectVillage(): string {
+    const res = this.endgame.collectVillage();
+    this.meta.crystals += res.crystals;
+    this.meta.forks += res.forks;
+    return `收获：💎水晶+${res.crystals} 🪨矿石+${res.ore} 🍴叉子+${res.forks} 特性点+${res.traitPts}`;
+  }
+
+  public upgradeVillageBuilding(id: string): { ok: boolean; msg: string } {
+    return this.endgame.upgradeVillageBuilding(id);
+  }
+
+  public claimOfflineReward(): boolean {
+    if (!this.pendingOfflineReward) return false;
+    this.gold = this.gold.add(this.pendingOfflineReward.gold);
+    this.pendingOfflineReward = null;
+    return true;
+  }
+
+  public clearDungeonResult(): void {
+    this.lastDungeonResult = null;
+  }
+
+  public claimQuestReward(): number {
+    const reward = this.quests.claim(this.stageIndex);
+    if (reward > 0) this.gems += reward;
+    return reward;
+  }
+
+  public unlockOrEquipSlime(id: SlimeId): { ok: boolean; message: string } {
+    const def = SLIME_CATALOG.find((s) => s.id === id);
+    if (!def) return { ok: false, message: '未知史莱姆' };
+    const st = this.meta.slimes[id];
+    if (!st.unlocked) {
+      if (this.gems < def.unlockGems) {
+        return { ok: false, message: `需要 ${def.unlockGems} 钻石才能解锁【${def.name}】` };
+      }
+      this.gems -= def.unlockGems;
+      st.unlocked = true;
+      this.meta.equipSlime(id);
+      this.recomputeStats();
+      return { ok: true, message: `成功解锁并出战【${def.name}】！` };
+    }
+    this.meta.equipSlime(id);
+    this.slimeUltTimer = 1.2;
+    return { ok: true, message: `已切换出战【${def.name}】` };
+  }
+
+  public upgradeSlime(id: SlimeId): boolean {
+    if (!this.meta.upgradeSlime(id)) return false;
+    this.recomputeStats();
+    return true;
+  }
+
+  public activateBlessing(id: BlessingId): void {
+    this.meta.activateBlessing(id);
+    this.recomputeStats();
+  }
+
+  public enterDungeon(id: DungeonId): { ok: boolean; message?: string } {
+    if (this.activeDungeon) return { ok: false, message: '当前已在副本中' };
+    const def = DUNGEON_CATALOG.find((d) => d.id === id);
+    if (!def) return { ok: false, message: '未知副本' };
+    const prog = this.meta.dungeons[id];
+    if (prog.keys <= 0) return { ok: false, message: '钥匙不足！可点击右上角免费补充钥匙' };
+
+    prog.keys -= 1;
+    this.phase = 'DUNGEON_FIGHT';
+    this.heroHp = this.stats.maxHp;
+    this.projectiles = [];
+    const totalWaves = id === 'boss_rush' ? 3 : 1;
+
+    this.activeDungeon = {
+      id,
+      name: def.name,
+      level: prog.level,
+      wave: 1,
+      totalWaves,
+      timer: def.timeLimitSec,
+      timeLimit: def.timeLimitSec,
+      damageDealtTotal: BigNumber.ZERO,
+    };
+
+    this.spawnDungeonWave();
+    return { ok: true };
+  }
+
+  public sweepDungeon(id: DungeonId): { ok: boolean; message?: string } {
+    if (this.activeDungeon) return { ok: false, message: '请先结束当前副本战斗' };
+    const def = DUNGEON_CATALOG.find((d) => d.id === id);
+    const prog = this.meta.dungeons[id];
+    if (!def || !prog) return { ok: false, message: '未知副本' };
+    if (prog.level <= 1) return { ok: false, message: '先挑战通关第 1 层后即可一键扫荡！' };
+    if (prog.keys <= 0) return { ok: false, message: '钥匙不足！可点击免费补充钥匙' };
+
+    prog.keys -= 1;
+    this.settleDungeonRewards(id, prog.level - 1, true, false);
+    return { ok: true };
+  }
+
+  public exitDungeon(): void {
+    if (!this.activeDungeon) return;
+    this.activeDungeon = null;
+    this.heroHp = this.stats.maxHp;
+    this.startMarch(true);
+  }
+
+  public pullGacha(pool: PoolType, pulls: 11 | 35): GachaPullResult[] | null {
+    const cost = pulls === 35 ? GACHA_COST_35 : GACHA_COST_11;
+    if (this.gems < cost) return null;
+    this.gems -= cost;
+    const results = this.collection.rollGacha(pool, pulls);
+    this.quests.record('GACHA_PULL', pulls);
+    this.recomputeStats();
+    this.syncEquippedLoadout();
+    return results;
+  }
+
+  public enhancePool(pool: PoolType): EnhanceSummary {
+    const summary = this.collection.enhanceAll(pool);
+    if (summary.upgradedLevels > 0 || summary.mergedCount > 0) {
+      this.quests.record('ENHANCE_ANY', 1);
+      this.recomputeStats();
+      this.syncEquippedLoadout();
+    }
+    return summary;
+  }
+
+  public equipGear(id: string): boolean {
+    if (!this.collection.equipItem(id)) return false;
+    this.recomputeStats();
+    return true;
+  }
+
+  public autoEquipBestGear(): boolean {
+    if (!this.collection.autoEquipBest()) return false;
+    this.recomputeStats();
+    return true;
+  }
+
+  public toggleSkillEquip(id: SkillId): boolean {
+    if (!this.collection.toggleEquipSkill(id)) return false;
+    this.syncEquippedLoadout();
+    return true;
+  }
+
+  public toggleCompanionEquip(id: CompanionId): boolean {
+    if (!this.collection.toggleEquipCompanion(id)) return false;
+    this.syncEquippedLoadout();
+    return true;
+  }
+
+  public toggleSpeed(): void {
+    this.speedMultiplier = this.speedMultiplier === 1 ? 2 : 1;
+  }
+
+  public toggleAutoSkill(): void {
+    this.autoSkill = !this.autoSkill;
+  }
+
+  public challengeBoss(): void {
+    if (this.phase === 'BOSS_FIGHT' || this.activeDungeon) return;
+    this.isLooping = false;
+    this.waveIndex = WAVES_PER_STAGE;
+    this.monsters = [];
+    this.projectiles = [];
+    this.heroHp = this.stats.maxHp;
+    this.startBossFight();
+  }
+
+  public castSkill(skillId: SkillId): boolean {
+    const skill = this.activeSkills.find((s) => s.id === skillId);
+    if (!skill || skill.remaining > 0) return false;
+
+    const aliveTargets = this.monsters.filter((m) => m.alive && m.x <= ATTACK_RANGE_MAX_X);
+    if (aliveTargets.length === 0) return false;
+
+    skill.remaining = skill.cooldown;
+    // 遗物流派机制③：奥术回响流（装备史莱姆面具或巨龙雕像，35% 概率返还 40% 冷却并爆波）
+    const maskId = this.endgame.equippedRelics.mask;
+    const statueId = this.endgame.equippedRelics.statue;
+    if ((maskId === 'rel_mask_skill' || statueId === 'rel_stat_skill') && Math.random() < 0.35) {
+      skill.remaining = skill.cooldown * 0.6;
+      this.events.emit('relicProc', {
+        kind: 'skill_echo',
+        label: '✦ 奥术回响 -40%CD',
+        targets: aliveTargets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
+      });
+    }
+
+    const targetSnapshot = aliveTargets.map((m) => ({ id: m.id, x: m.x, y: m.y }));
+    this.events.emit('skillCast', { skillId, targets: targetSnapshot });
+
+    if (skillId === 'rage') {
+      this.rageTimer = 5.0;
+      return true;
+    }
+
+    if (skillId === 'barrage') {
+      for (let i = 0; i < 5; i++) {
+        const target = aliveTargets[i % aliveTargets.length];
+        const isCrit = Math.random() < this.getEffectiveCritRate();
+        const mult = (skill.damageMultiplier / 2.2) * (isCrit ? this.stats.critDmg : 1);
+        const damage = this.stats.atk.mul(mult).floor().max(1);
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          source: 'barrage',
+          x: HERO_X + 26 - i * 16,
+          y: GROUND_Y - 22 - (i % 3) * 14,
+          targetId: target.id,
+          speed: 780 + i * 25,
+          color: 0x4ade80,
+          damage,
+          isCrit,
+        });
+      }
+      return true;
+    }
+
+    for (const target of aliveTargets) {
+      const isCrit = Math.random() < Math.min(1, this.getEffectiveCritRate() + 0.15);
+      const variance = 0.94 + Math.random() * 0.12;
+      const mult = skill.damageMultiplier * (isCrit ? this.stats.critDmg : 1) * variance;
+      const damage = this.stats.atk.mul(mult).floor().max(1);
+
+      if (skillId === 'frost') target.slowTimer = 2.8;
+      this.applyDamageToMonster(target, damage, isCrit, skillId);
+    }
+    return true;
+  }
+
+  public upgradeStat(key: StatKey, mode: BuyMode): boolean {
+    const plan = calculatePurchasePlan(key, this.statLevels[key], this.gold, mode);
+    if (!plan.canAfford || plan.levelsToBuy <= 0) return false;
+
+    this.gold = this.gold.sub(plan.cost).max(BigNumber.ZERO);
+    this.statLevels[key] += plan.levelsToBuy;
+    this.recomputeStats(key === 'hp');
+    this.quests.record('UPGRADE_ANY', plan.levelsToBuy);
+
+    this.events.emit('statUpgraded', {
+      key,
+      newLevel: this.statLevels[key],
+      levelsGained: plan.levelsToBuy,
+    });
+    return true;
+  }
+
+  public tick(rawDt: number): void {
+    const realDt = Math.min(rawDt, 0.1);
+    const clampedDt = realDt * this.speedMultiplier;
+
+    this.meta.tickBlessings(realDt);
+
+    if (this.rageTimer > 0) this.rageTimer = Math.max(0, this.rageTimer - clampedDt);
+    if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - clampedDt);
+
+    for (const s of this.activeSkills) {
+      if (s.remaining > 0) s.remaining = Math.max(0, s.remaining - clampedDt);
+    }
+
+    this.heroRegenAccum += clampedDt;
+    if (this.heroRegenAccum >= 0.25) {
+      const healAmount = this.stats.hpRegen.mul(this.heroRegenAccum);
+      this.heroHp = this.heroHp.add(healAmount).min(this.stats.maxHp);
+      this.heroRegenAccum = 0;
+    }
+
+    for (const m of this.monsters) {
+      if (m.hitFlashTimer > 0) m.hitFlashTimer = Math.max(0, m.hitFlashTimer - clampedDt);
+      if (m.knockbackOffset > 0) m.knockbackOffset = Math.max(0, m.knockbackOffset - clampedDt * 92);
+      if (m.attackAnimTimer > 0) m.attackAnimTimer = Math.max(0, m.attackAnimTimer - clampedDt);
+      if (m.slowTimer > 0) m.slowTimer = Math.max(0, m.slowTimer - clampedDt);
+    }
+
+    if (this.phase === 'MARCHING') {
+      this.scrollDistance += clampedDt * 195;
+      this.marchTimer -= clampedDt;
+      if (this.marchTimer <= 0) this.spawnNextWave();
+      return;
+    }
+
+    if (this.phase === 'BOSS_FIGHT') {
+      this.bossTimer -= clampedDt;
+      if (this.bossTimer <= 0) {
+        this.handleBossFailure('TIMEOUT');
+        return;
+      }
+    }
+
+    if (this.phase === 'DUNGEON_FIGHT' && this.activeDungeon) {
+      this.activeDungeon.timer -= clampedDt;
+      if (this.activeDungeon.timer <= 0) {
+        // 矮人王挑战：时间到按总伤害胜利结算；其他副本超时算失败
+        const isDwarven = this.activeDungeon.id === 'dwarven_king';
+        this.finishDungeon(isDwarven);
+        return;
+      }
+    }
+
+    // 史莱姆专属大招自动释放
+    this.slimeUltTimer -= clampedDt;
+    if (this.slimeUltTimer <= 0) {
+      const aliveTargets = this.monsters.filter((m) => m.alive && m.x <= ATTACK_RANGE_MAX_X);
+      if (aliveTargets.length > 0) {
+        this.triggerSlimeUltimate(aliveTargets);
+      }
+    }
+
+    if (this.autoSkill) {
+      for (const s of this.activeSkills) {
+        if (s.remaining <= 0 && this.castSkill(s.id)) break;
+      }
+    }
+
+    this.updateProjectiles(clampedDt);
+
+    this.heroAttackTimer -= clampedDt;
+    const frontMonster = this.getFrontAliveMonster();
+    if (frontMonster && this.heroAttackTimer <= 0 && frontMonster.x <= ATTACK_RANGE_MAX_X) {
+      this.fireHeroProjectile(frontMonster);
+      const bless = this.meta.getBlessingMultipliers();
+      const effectiveAspd =
+        this.stats.aspd *
+        bless.aspdMult *
+        (this.rageTimer > 0 ? 1.65 : 1) *
+        (this.feverTimer > 0 ? 1.4 : 1);
+      this.heroAttackTimer = 1 / effectiveAspd;
+    }
+
+    if (frontMonster && frontMonster.x <= ATTACK_RANGE_MAX_X) {
+      for (const comp of this.companions) {
+        comp.attackTimer -= clampedDt;
+        if (comp.attackTimer <= 0) {
+          comp.attackTimer = comp.attackInterval;
+          this.fireCompanionProjectile(comp, frontMonster);
+        }
+      }
+    }
+
+    for (let i = 0; i < this.monsters.length; i++) {
+      const m = this.monsters[i];
+      if (!m.alive) continue;
+      const slowFactor = m.slowTimer > 0 ? 0.42 : 1;
+      const stopX = MELEE_STOP_X + (m.isBoss ? 26 : (i % 3) * 28);
+      if (m.x > stopX) {
+        m.isMoving = true;
+        const moveSpeed = (m.isBoss ? 92 : 128) * m.moveSpeedMult * slowFactor;
+        m.x = Math.max(stopX, m.x - moveSpeed * clampedDt);
+      } else {
+        m.isMoving = false;
+        m.attackCooldown -= clampedDt * slowFactor;
+        if (m.attackCooldown <= 0) {
+          m.attackCooldown = m.isBoss ? 1.15 : 1.35;
+          m.attackAnimTimer = 0.28;
+          this.events.emit('monsterAttacked', {
+            id: m.id,
+            x: m.x,
+            y: m.y,
+            isBoss: m.isBoss,
+          });
+          this.damageHero(m.atk);
+          if (this.heroHp.lte(0)) {
+            this.handleHeroDefeated();
+            return;
+          }
+        }
+      }
+    }
+
+    if (!this.monsters.some((m) => m.alive)) {
+      this.onWaveCleared();
+    }
+  }
+
+  public getSnapshot(): BattleSnapshot {
+    const metaStage = getStageMeta(this.stageIndex);
+    const boss = this.monsters.find((m) => m.isBoss && m.alive) ?? null;
+    return {
+      stageIndex: this.stageIndex,
+      stageLabel: metaStage.label,
+      themeName: this.activeDungeon ? `副本 · ${this.activeDungeon.name} Lv.${this.activeDungeon.level}` : metaStage.theme.name,
+      phase: this.phase,
+      waveIndex: this.waveIndex,
+      wavesPerStage: WAVES_PER_STAGE,
+      isLooping: this.isLooping,
+      bossTimer: Math.max(0, this.bossTimer),
+      bossTimeLimit: BOSS_TIME_LIMIT_SEC,
+      gold: this.gold,
+      gems: this.gems,
+      crystals: this.meta.crystals,
+      forks: this.meta.forks,
+      heroHp: this.heroHp,
+      heroMaxHp: this.stats.maxHp,
+      rageActive: this.rageTimer > 0,
+      activeSlimeId: this.meta.activeSlimeId,
+      stats: this.stats,
+      bonuses: this.bonuses,
+      statLevels: { ...this.statLevels },
+      speedMultiplier: this.speedMultiplier,
+      autoSkill: this.autoSkill,
+      skills: this.activeSkills.map((s) => ({ ...s })),
+      quest: this.quests.getCurrentQuest(this.stageIndex),
+      pendingOfflineReward: this.pendingOfflineReward,
+      activeDungeon: this.activeDungeon
+        ? {
+            id: this.activeDungeon.id,
+            name: this.activeDungeon.name,
+            level: this.activeDungeon.level,
+            wave: this.activeDungeon.wave,
+            totalWaves: this.activeDungeon.totalWaves,
+            timer: Math.max(0, this.activeDungeon.timer),
+            timeLimit: this.activeDungeon.timeLimit,
+          }
+        : null,
+      lastDungeonResult: this.lastDungeonResult,
+      activeBoss: boss ? { name: boss.name, hp: boss.hp, maxHp: boss.maxHp } : null,
+    };
+  }
+
+  private triggerSlimeUltimate(targets: MonsterEntity[]): void {
+    const slimeDef = this.meta.getActiveSlimeDef();
+    const st = this.meta.slimes[slimeDef.id];
+    this.slimeUltTimer = slimeDef.skillCooldown;
+
+    const scaledMult = slimeDef.skillMultiplier * (1 + (st.level - 1) * 0.08);
+    this.events.emit('slimeUltimate', {
+      slimeId: slimeDef.id,
+      skillName: slimeDef.skillName,
+      color: slimeDef.auraColor,
+      targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
+    });
+
+    for (const target of targets) {
+      const guaranteedCrit = slimeDef.id === 'thunder' || Math.random() < this.getEffectiveCritRate();
+      const mult = scaledMult * (guaranteedCrit ? this.stats.critDmg : 1);
+      const damage = this.stats.atk.mul(mult).floor().max(1);
+      if (slimeDef.id === 'frost') target.slowTimer = 3.0;
+      this.applyDamageToMonster(target, damage, guaranteedCrit, 'slime_ult');
+    }
+  }
+
+  private spawnDungeonWave(): void {
+    if (!this.activeDungeon) return;
+    const d = this.activeDungeon;
+    const scaleStage = Math.max(2, d.level * 3 + 2);
+    const baseStats = getMonsterStats(scaleStage, d.id === 'boss_rush' || d.id === 'dwarven_king');
+    this.monsters = [];
+
+    if (d.id === 'boss_rush') {
+      this.monsters.push({
+        id: this.nextEntityId++,
+        isBoss: true,
+        variant: 'normal',
+        species: 'goblin',
+        scaleFactor: 1,
+        moveSpeedMult: 1,
+        name: `讨伐首领 (${d.wave}/${d.totalWaves})`,
+        color: 0xdc2626,
+        x: 440,
+        y: GROUND_Y + 6,
+        hp: baseStats.maxHp.mul(0.85 + d.wave * 0.35).floor().max(1),
+        maxHp: baseStats.maxHp.mul(0.85 + d.wave * 0.35).floor().max(1),
+        atk: baseStats.atk.mul(1.0).floor().max(1),
+        goldDrop: BigNumber.ZERO,
+        gemDrop: 0,
+        attackCooldown: 1.0,
+        attackAnimTimer: 0,
+        hitFlashTimer: 0,
+        knockbackOffset: 0,
+        slowTimer: 0,
+        isMoving: true,
+        alive: true,
+      });
+    } else if (d.id === 'dwarven_king') {
+      const hugeHp = baseStats.maxHp.mul(25).floor().max(1);
+      this.monsters.push({
+        id: this.nextEntityId++,
+        isBoss: true,
+        variant: 'elite',
+        species: 'magma',
+        scaleFactor: 1.1,
+        moveSpeedMult: 0.85,
+        name: `矮人王 Lv.${d.level}`,
+        color: 0x7c3aed,
+        x: 435,
+        y: GROUND_Y + 6,
+        hp: hugeHp,
+        maxHp: hugeHp,
+        atk: baseStats.atk.mul(0.4).floor().max(1),
+        goldDrop: BigNumber.ZERO,
+        gemDrop: 0,
+        attackCooldown: 1.4,
+        attackAnimTimer: 0,
+        hitFlashTimer: 0,
+        knockbackOffset: 0,
+        slowTimer: 0,
+        isMoving: true,
+        alive: true,
+      });
+    } else {
+      const count = d.id === 'gold_rush' ? 6 : 5;
+      for (let i = 0; i < count; i++) {
+        this.monsters.push({
+          id: this.nextEntityId++,
+          isBoss: false,
+          variant: d.id === 'gold_rush' ? 'golden' : 'normal',
+          species: d.id === 'gold_rush' ? 'goblin' : 'shadow',
+          scaleFactor: 0.88 + Math.random() * 0.3,
+          moveSpeedMult: 0.9 + Math.random() * 0.25,
+          name: d.id === 'gold_rush' ? '黄金矿工' : '村庄守卫',
+          color: d.id === 'gold_rush' ? 0xfacc15 : 0x10b981,
+          x: 420 + i * 34,
+          y: GROUND_Y + (Math.random() - 0.5) * 20,
+          hp: baseStats.maxHp.mul(1.3).floor().max(1),
+          maxHp: baseStats.maxHp.mul(1.3).floor().max(1),
+          atk: baseStats.atk.mul(0.6).floor().max(1),
+          goldDrop: BigNumber.ZERO,
+          gemDrop: 0,
+          attackCooldown: 0.9 + i * 0.12,
+          attackAnimTimer: 0,
+          hitFlashTimer: 0,
+          knockbackOffset: 0,
+          slowTimer: 0,
+          isMoving: true,
+          alive: true,
+        });
+      }
+    }
+  }
+
+  private finishDungeon(victory: boolean): void {
+    if (!this.activeDungeon) return;
+    const d = this.activeDungeon;
+    this.activeDungeon = null;
+    this.settleDungeonRewards(d.id, d.level, victory, victory);
+    this.heroHp = this.stats.maxHp;
+    this.startMarch(true);
+  }
+
+  private settleDungeonRewards(id: DungeonId, level: number, victory: boolean, advanceLevel: boolean): void {
+    const def = DUNGEON_CATALOG.find((d) => d.id === id)!;
+    let gemsGained = 0;
+    let goldGained = BigNumber.ZERO;
+    let crystalsGained = 0;
+    let forksGained = 0;
+    let bonusPulls: GachaPullResult[] = [];
+
+    if (victory) {
+      if (advanceLevel) {
+        this.meta.dungeons[id].level += 1;
+      }
+      if (id === 'boss_rush') {
+        gemsGained = 320 + level * 90;
+        this.gems += gemsGained;
+      } else if (id === 'gold_rush') {
+        const bless = this.meta.getBlessingMultipliers();
+        const baseGold = getMonsterStats(Math.max(this.stageIndex, level * 2), false).goldDrop;
+        goldGained = baseGold.mul(48 * (1 + level * 0.45) * bless.goldMult).floor().max(50);
+        this.gold = this.gold.add(goldGained);
+      } else if (id === 'village_raid') {
+        crystalsGained = 45 + level * 20;
+        forksGained = 30 + level * 15;
+        this.meta.crystals += crystalsGained;
+        this.meta.forks += forksGained;
+      } else if (id === 'dwarven_king') {
+        const pullCount = Math.min(18, 6 + level * 2);
+        const equipPulls = this.collection.rollGacha('equip', Math.ceil(pullCount * 0.6));
+        const skillPulls = this.collection.rollGacha('skill', Math.floor(pullCount * 0.4));
+        bonusPulls = [...equipPulls, ...skillPulls];
+        crystalsGained = 25 + level * 10;
+        this.meta.crystals += crystalsGained;
+        this.recomputeStats();
+        this.syncEquippedLoadout();
+      }
+    }
+
+    this.lastDungeonResult = {
+      dungeonId: id,
+      dungeonName: def.name,
+      level,
+      victory,
+      gemsGained,
+      goldGained,
+      crystalsGained,
+      forksGained,
+      bonusPulls,
+    };
+  }
+
+  private getEffectiveCritRate(): number {
+    const end = this.endgame.getMultipliers();
+    return Math.min(1, this.stats.critRate + end.critRateAdd + (this.rageTimer > 0 ? 0.3 : 0));
+  }
+
+  private calculateFinalStats(): ComputedStats {
+    const base = computeHeroStats(this.statLevels);
+    const slimeB = this.meta.getSlimeBonuses();
+    const bless = this.meta.getBlessingMultipliers();
+    const end = this.endgame.getMultipliers();
+    const atkMult =
+      this.bonuses.weaponEquipAtkMult *
+      this.bonuses.ownedAtkMult *
+      slimeB.atkMult *
+      bless.atkMult *
+      end.atkMult;
+    const hpMult = this.bonuses.armorEquipHpMult * this.bonuses.ownedHpMult * slimeB.hpMult * end.hpMult;
+    return {
+      atk: base.atk.mul(atkMult).floor().max(1),
+      maxHp: base.maxHp.mul(hpMult).floor().max(1),
+      hpRegen: base.hpRegen.mul(hpMult).floor().max(1),
+      aspd: Number((base.aspd * end.aspdMult).toFixed(2)),
+      critRate: Math.min(1, base.critRate + end.critRateAdd),
+      critDmg: base.critDmg + end.critDmgAdd,
+    };
+  }
+
+  private recomputeStats(healDeltaHp = false): void {
+    const prevMaxHp = this.stats.maxHp;
+    this.bonuses = this.collection.getCombatBonuses();
+    this.stats = this.calculateFinalStats();
+    if (healDeltaHp) {
+      const delta = this.stats.maxHp.sub(prevMaxHp).max(BigNumber.ZERO);
+      this.heroHp = this.heroHp.add(delta).min(this.stats.maxHp);
+    } else {
+      this.heroHp = this.heroHp.min(this.stats.maxHp);
+    }
+  }
+
+  private syncEquippedLoadout(): void {
+    const prevCooldowns = new Map<SkillId, number>();
+    for (const s of this.activeSkills) prevCooldowns.set(s.id, s.remaining);
+
+    this.activeSkills = this.collection.equippedSkills.map((id, idx) => {
+      const def = SKILL_CATALOG.find((s) => s.id === id)!;
+      const st = this.collection.getItemState(id);
+      return {
+        id: def.id,
+        name: def.name,
+        icon: def.icon,
+        cooldown: def.cooldown,
+        remaining: prevCooldowns.get(id) ?? Math.min(def.cooldown, 0.5 + idx * 0.6),
+        damageMultiplier: getScaledBonus(def.baseMultiplier, st.level),
+        accentColor: def.accentColor,
+      };
+    });
+
+    const prevCompTimers = new Map<CompanionId, number>();
+    for (const c of this.companions) prevCompTimers.set(c.id, c.attackTimer);
+
+    this.companions = this.collection.equippedCompanions.map((id, idx) => {
+      const def = COMPANION_CATALOG.find((c) => c.id === id)!;
+      const st = this.collection.getItemState(id);
+      const offset = COMPANION_OFFSETS[idx % COMPANION_OFFSETS.length];
+      return {
+        id: def.id,
+        name: def.name,
+        offsetX: offset.x,
+        offsetY: offset.y,
+        attackInterval: def.attackInterval,
+        attackTimer: prevCompTimers.get(id) ?? 0.3 + idx * 0.15,
+        damageMultiplier: getScaledBonus(def.baseDamageMult, st.level),
+        projectileColor: def.projectileColor,
+        bodyColor: def.bodyColor,
+        spriteAsset: def.spriteAsset,
+      };
+    });
+  }
+
+  private getFrontAliveMonster(): MonsterEntity | null {
+    let closest: MonsterEntity | null = null;
+    for (const m of this.monsters) {
+      if (!m.alive) continue;
+      if (!closest || m.x < closest.x) closest = m;
+    }
+    return closest;
+  }
+
+  private fireHeroProjectile(target: MonsterEntity): void {
+    const isCrit = Math.random() < this.getEffectiveCritRate();
+    const variance = 0.95 + Math.random() * 0.1;
+    const mult = (isCrit ? this.stats.critDmg : 1) * variance;
+    const damage = this.stats.atk.mul(mult).floor().max(1);
+    const slimeDef = this.meta.getActiveSlimeDef();
+
+    this.projectiles.push({
+      id: this.nextEntityId++,
+      source: 'hero',
+      x: HERO_X + 34,
+      y: GROUND_Y - 26,
+      targetId: target.id,
+      speed: 650,
+      color: this.rageTimer > 0 ? 0xf43f5e : isCrit ? 0xfacc15 : slimeDef.auraColor,
+      damage,
+      isCrit,
+    });
+
+    this.events.emit('heroAttacked', { isCrit });
+
+    // 遗物流派机制①：硬币流（装备硬币槽遗物，每 4 次普攻抛射 3 枚高伤追踪金币炮弹）
+    this.heroAttackCount += 1;
+    if (this.endgame.equippedRelics.coin && this.heroAttackCount % 4 === 0) {
+      for (let i = 0; i < 3; i++) {
+        this.projectiles.push({
+          id: this.nextEntityId++,
+          source: 'barrage',
+          x: HERO_X + 20 - i * 14,
+          y: GROUND_Y - 46 - i * 10,
+          targetId: target.id,
+          speed: 740 + i * 35,
+          color: 0xfacc15,
+          damage: this.stats.atk.mul(1.35).floor().max(1),
+          isCrit: true,
+        });
+      }
+      this.events.emit('relicProc', {
+        kind: 'coin_volley',
+        label: '🪙 黄金连射!',
+        targets: [{ id: target.id, x: target.x, y: target.y }],
+      });
+    }
+  }
+
+  private fireCompanionProjectile(comp: CompanionRuntime, target: MonsterEntity): void {
+    const isCrit = Math.random() < this.getEffectiveCritRate() * 0.8;
+    const variance = 0.94 + Math.random() * 0.12;
+    const mult = comp.damageMultiplier * (isCrit ? this.stats.critDmg : 1) * variance;
+    const damage = this.stats.atk.mul(mult).floor().max(1);
+
+    this.projectiles.push({
+      id: this.nextEntityId++,
+      source: comp.id,
+      x: HERO_X + comp.offsetX + 18,
+      y: GROUND_Y + comp.offsetY,
+      targetId: target.id,
+      speed: 680,
+      color: comp.projectileColor,
+      damage,
+      isCrit,
+    });
+
+    this.events.emit('companionAttacked', { id: comp.id });
+
+    // 遗物流派机制②：同伴闪电流（装备小鸡雕像或天使之羽，同伴每攻击 3 次劈下额外连锁天雷）
+    this.companionAttackCount += 1;
+    if (
+      (this.endgame.equippedRelics.statue === 'rel_stat_comp' ||
+        this.endgame.equippedRelics.feather === 'rel_feath_comp') &&
+      this.companionAttackCount % 3 === 0
+    ) {
+      const boltDmg = this.stats.atk.mul(1.85).floor().max(1);
+      this.applyDamageToMonster(target, boltDmg, true, comp.id);
+      this.events.emit('relicProc', {
+        kind: 'companion_lightning',
+        label: '⚡ 同伴天雷!',
+        targets: [{ id: target.id, x: target.x, y: target.y }],
+      });
+    }
+  }
+
+  private updateProjectiles(dt: number): void {
+    const remaining: ProjectileEntity[] = [];
+    for (const p of this.projectiles) {
+      let target = this.monsters.find((m) => m.id === p.targetId && m.alive);
+      if (!target) target = this.getFrontAliveMonster() ?? undefined;
+      if (!target) continue;
+
+      const dx = target.x - p.x;
+      const dy = target.y - (target.isBoss ? 52 : 30) - p.y;
+      const dist = Math.hypot(dx, dy);
+      const step = p.speed * dt;
+
+      if (dist <= step + 18) {
+        this.applyDamageToMonster(target, p.damage, p.isCrit, p.source);
+      } else {
+        p.x += (dx / dist) * step;
+        p.y += (dy / dist) * step;
+        p.targetId = target.id;
+        remaining.push(p);
+      }
+    }
+    this.projectiles = remaining;
+  }
+
+  private applyDamageToMonster(
+    target: MonsterEntity,
+    damage: BigNumber,
+    isCrit: boolean,
+    source: 'hero' | CompanionId | SkillId | 'slime_ult'
+  ): void {
+    if (!target.alive) return;
+    const end = this.endgame.getMultipliers();
+    let finalDmg = damage;
+    if (source === 'meteor' || source === 'lightning' || source === 'frost' || source === 'barrage' || source === 'poison' || source === 'slime_ult') {
+      finalDmg = finalDmg.mul(end.skillDmgMult);
+    } else if (source !== 'hero') {
+      finalDmg = finalDmg.mul(end.compDmgMult);
+    }
+    if (target.isBoss) {
+      finalDmg = finalDmg.mul(end.bossDmgMult);
+    }
+    finalDmg = finalDmg.floor().max(1);
+
+    target.hp = target.hp.sub(finalDmg).max(BigNumber.ZERO);
+    target.hitFlashTimer = 0.095;
+    target.knockbackOffset = isCrit ? 14 : 7;
+
+    if (this.activeDungeon) {
+      this.activeDungeon.damageDealtTotal = this.activeDungeon.damageDealtTotal.add(finalDmg);
+    }
+
+    this.events.emit('damageDealt', {
+      targetId: target.id,
+      x: target.x,
+      y: target.y - (target.isBoss ? 88 : 54),
+      damage: finalDmg,
+      isCrit,
+      source,
+    });
+
+    if (target.hp.lte(0)) {
+      target.alive = false;
+      if (!this.activeDungeon) {
+        const bless = this.meta.getBlessingMultipliers();
+        const feverMult = this.feverTimer > 0 ? 2 : 1;
+        const goldGain = target.goldDrop.mul(bless.goldMult * end.goldMult * feverMult).floor().max(1);
+        this.gold = this.gold.add(goldGain);
+        if (target.gemDrop > 0) {
+          this.gems += target.gemDrop;
+          if (target.isBoss) {
+            this.meta.crystals += 12 + Math.floor(this.stageIndex / 2) * 3;
+          }
+        }
+        this.quests.record('KILL_MONSTERS', 1);
+      }
+      this.events.emit('monsterKilled', {
+        id: target.id,
+        x: target.x,
+        y: target.y - (target.isBoss ? 44 : 26),
+        isBoss: target.isBoss,
+        goldDrop: target.goldDrop,
+        gemDrop: target.gemDrop,
+      });
+    }
+  }
+
+  private damageHero(amount: BigNumber): void {
+    this.heroHp = this.heroHp.sub(amount).max(BigNumber.ZERO);
+    this.events.emit('heroDamaged', { amount });
+  }
+
+  private onWaveCleared(): void {
+    this.projectiles = [];
+
+    if (this.phase === 'DUNGEON_FIGHT' && this.activeDungeon) {
+      if (this.activeDungeon.wave < this.activeDungeon.totalWaves) {
+        this.activeDungeon.wave += 1;
+        this.spawnDungeonWave();
+      } else {
+        this.finishDungeon(true);
+      }
+      return;
+    }
+
+    if (this.phase === 'BOSS_FIGHT') {
+      const clearedLabel = getStageMeta(this.stageIndex).label;
+      const bossStats = getMonsterStats(this.stageIndex, true);
+      this.stageIndex += 1;
+      this.waveIndex = 1;
+      this.isLooping = false;
+      this.heroHp = this.stats.maxHp;
+      this.quests.record('REACH_STAGE', this.stageIndex);
+      this.events.emit('stageCleared', {
+        stageLabel: clearedLabel,
+        gemReward: bossStats.gemDrop,
+      });
+      this.startMarch(false);
+      return;
+    }
+
+    if (this.isLooping) {
+      this.waveIndex = (this.waveIndex % WAVES_PER_STAGE) + 1;
+      this.startMarch(false);
+      return;
+    }
+
+    if (this.waveIndex < WAVES_PER_STAGE) {
+      this.waveIndex += 1;
+      this.startMarch(false);
+    } else {
+      this.startBossFight();
+    }
+  }
+
+  private startMarch(resetHp: boolean): void {
+    this.phase = 'MARCHING';
+    this.marchTimer = MARCH_DURATION_SEC;
+    this.monsters = [];
+    this.projectiles = [];
+    if (resetHp) this.heroHp = this.stats.maxHp;
+  }
+
+  private spawnNextWave(): void {
+    this.phase = 'FIGHTING';
+    this.heroAttackTimer = 0.08;
+    const metaStage = getStageMeta(this.stageIndex);
+    const stats = getMonsterStats(this.stageIndex, false);
+    const count = 3 + Math.floor(Math.random() * 3); // 每波随机 3~5 只，错落有致
+
+    const themePrimary: Record<string, MonsterSpecies> = {
+      'emerald-forest': 'goblin',
+      'magma-cavern': 'magma',
+      'shadow-ruins': 'shadow',
+      'frost-peak': 'frost',
+    };
+    const allSpecies: MonsterSpecies[] = ['goblin', 'magma', 'shadow', 'frost'];
+    const mainSpecies = themePrimary[metaStage.theme.id] ?? 'goblin';
+
+    this.monsters = [];
+    for (let i = 0; i < count; i++) {
+      const color = metaStage.theme.monsterColors[(this.waveIndex + i) % metaStage.theme.monsterColors.length];
+      // 14% 概率刷出闪光精英怪或黄金财宝怪，制造每波惊喜
+      const roll = Math.random();
+      let variant: MonsterVariant = 'normal';
+      if (roll < 0.06) variant = 'golden';
+      else if (roll < 0.15) variant = 'elite';
+
+      // 25% 概率混入其他物种游荡怪，打破单一感
+      const species =
+        Math.random() < 0.25 ? allSpecies[Math.floor(Math.random() * allSpecies.length)] : mainSpecies;
+
+      const scaleFactor =
+        variant === 'elite'
+          ? 1.32
+          : variant === 'golden'
+            ? 0.92
+            : 0.82 + Math.random() * 0.42;
+
+      const hpMult = variant === 'elite' ? 2.1 : variant === 'golden' ? 0.65 : 0.88 + Math.random() * 0.24;
+      const goldMult = variant === 'golden' ? 8 : variant === 'elite' ? 3.5 : 1;
+
+      this.monsters.push({
+        id: this.nextEntityId++,
+        isBoss: false,
+        variant,
+        species,
+        scaleFactor,
+        moveSpeedMult: 0.85 + Math.random() * 0.35,
+        name:
+          variant === 'golden'
+            ? '黄金财宝怪'
+            : variant === 'elite'
+              ? '闪光精英怪'
+              : `${metaStage.theme.name}小怪`,
+        color,
+        x: 435 + i * (32 + Math.random() * 14),
+        y: GROUND_Y + (Math.random() - 0.5) * 22,
+        hp: stats.maxHp.mul(hpMult).floor().max(1),
+        maxHp: stats.maxHp.mul(hpMult).floor().max(1),
+        atk: stats.atk.mul(variant === 'elite' ? 1.35 : 1).floor().max(1),
+        goldDrop: stats.goldDrop.mul(goldMult).floor().max(1),
+        gemDrop: variant === 'elite' ? 15 : variant === 'golden' ? 20 : 0,
+        attackCooldown: 0.65 + Math.random() * 0.5,
+        attackAnimTimer: 0,
+        hitFlashTimer: 0,
+        knockbackOffset: 0,
+        slowTimer: 0,
+        isMoving: true,
+        alive: true,
+      });
+    }
+
+    // 随机奇遇事件（每 4 波左右触发一次惊喜）
+    this.wavesSinceEncounter += 1;
+    if (this.wavesSinceEncounter >= 4 && Math.random() < 0.55) {
+      this.wavesSinceEncounter = 0;
+      this.triggerRandomEncounter();
+    }
+  }
+
+  private triggerRandomEncounter(): void {
+    const roll = Math.random();
+    if (roll < 0.36) {
+      this.feverTimer = 8.0;
+      this.events.emit('randomEncounter', {
+        kind: 'fever',
+        title: '🌈 奇遇 · 狂热时刻！攻速+40% 金币翻倍',
+        targets: [],
+      });
+    } else if (roll < 0.7) {
+      const bonusGems = 35 + Math.floor(this.stageIndex * 2);
+      const bonusCrystals = 8 + Math.floor(this.stageIndex / 2);
+      this.gems += bonusGems;
+      this.meta.crystals += bonusCrystals;
+      this.events.emit('randomEncounter', {
+        kind: 'airdrop',
+        title: `🎁 奇遇空投！+${bonusGems} 钻石  +${bonusCrystals} 水晶`,
+        targets: [],
+      });
+    } else {
+      const alive = this.monsters.filter((m) => m.alive && m.x <= ATTACK_RANGE_MAX_X);
+      if (alive.length === 0) return;
+      for (const m of alive) {
+        this.applyDamageToMonster(m, this.stats.atk.mul(2.4).floor().max(1), true, 'lightning');
+      }
+      this.events.emit('randomEncounter', {
+        kind: 'sky_thunder',
+        title: '⚡ 奇遇 · 晴空天雷助阵！',
+        targets: alive.map((m) => ({ id: m.id, x: m.x, y: m.y })),
+      });
+    }
+  }
+
+  private startBossFight(): void {
+    this.phase = 'BOSS_FIGHT';
+    this.bossTimer = BOSS_TIME_LIMIT_SEC;
+    this.heroAttackTimer = 0.12;
+    const metaStage = getStageMeta(this.stageIndex);
+    const stats = getMonsterStats(this.stageIndex, true);
+
+    this.monsters = [
+      {
+        id: this.nextEntityId++,
+        isBoss: true,
+        variant: 'normal',
+        species: 'goblin',
+        scaleFactor: 1,
+        moveSpeedMult: 1,
+        name: metaStage.theme.bossName,
+        color: metaStage.theme.bossColor,
+        x: 445,
+        y: GROUND_Y + 6,
+        hp: stats.maxHp,
+        maxHp: stats.maxHp,
+        atk: stats.atk,
+        goldDrop: stats.goldDrop,
+        gemDrop: stats.gemDrop,
+        attackCooldown: 0.9,
+        attackAnimTimer: 0,
+        hitFlashTimer: 0,
+        knockbackOffset: 0,
+        slowTimer: 0,
+        isMoving: true,
+        alive: true,
+      },
+    ];
+
+    this.events.emit('bossWarning', {
+      bossName: metaStage.theme.bossName,
+      stageLabel: metaStage.label,
+    });
+  }
+
+  private handleBossFailure(reason: 'TIMEOUT' | 'DEFEATED'): void {
+    this.isLooping = true;
+    this.waveIndex = 1;
+    this.heroHp = this.stats.maxHp;
+    this.events.emit('bossFailed', { reason });
+    this.startMarch(true);
+  }
+
+  private handleHeroDefeated(): void {
+    if (this.phase === 'DUNGEON_FIGHT') {
+      this.finishDungeon(false);
+      return;
+    }
+    if (this.phase === 'BOSS_FIGHT') {
+      this.handleBossFailure('DEFEATED');
+    } else {
+      this.isLooping = true;
+      this.startMarch(true);
+    }
+  }
+}

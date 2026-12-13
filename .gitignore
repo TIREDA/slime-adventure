@@ -1,0 +1,18 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Temporary simulation output
+scripts/.sim-out.mjs
+
+# Large binaries & local Android inspection artifacts
+.android-setup-*/
+apk-inspection/
+*.apk
+*.zip
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

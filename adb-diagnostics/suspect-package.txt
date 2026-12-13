@@ -1,0 +1,170 @@
+Activity Resolver Table:
+  Non-Data Actions:
+      android.intent.action.MAIN:
+        ea1d04d com.bfnhtumwdxor/.LauncherSW filter eb5702
+          Action: "android.intent.action.MAIN"
+          Category: "android.intent.category.LAUNCHER"
+        ea1d04d com.bfnhtumwdxor/.LauncherSW filter 642d813
+          Action: "android.intent.action.MAIN"
+          Category: "android.intent.category.LEANBACK_LAUNCHER"
+        9fdfa50 com.bfnhtumwdxor/.LauncherHW filter d482449
+          Action: "android.intent.action.MAIN"
+          Category: "android.intent.category.LAUNCHER"
+        9fdfa50 com.bfnhtumwdxor/.LauncherHW filter c3be14e
+          Action: "android.intent.action.MAIN"
+          Category: "android.intent.category.LEANBACK_LAUNCHER"
+
+Receiver Resolver Table:
+  Non-Data Actions:
+      com.bfnhtumwdxor:
+        478e26f com.bfnhtumwdxor/.Receiver filter d506b7c
+          Action: "com.bfnhtumwdxor"
+
+Domain verification status:
+
+Registered ContentProviders:
+  com.bfnhtumwdxor/.FileProvider:
+    Provider{6478469 com.bfnhtumwdxor/.FileProvider}
+
+ContentProvider Authorities:
+  [com.bfnhtumwdxor]:
+    Provider{6478469 com.bfnhtumwdxor/.FileProvider}
+      applicationInfo=ApplicationInfo{9018eee com.bfnhtumwdxor}
+
+Key Set Manager:
+  [com.bfnhtumwdxor]
+      Signing KeySets: 23
+
+Packages:
+  Package [com.bfnhtumwdxor] (94a8f8f):
+    appId=10076
+    pkg=Package{416e21c com.bfnhtumwdxor}
+    codePath=/data/app/~~0-BdCb6bOt55IaXv6K6QVw==/com.bfnhtumwdxor-xNM2AqPRDgRoZf-xM0Aoeg==
+    resourcePath=/data/app/~~0-BdCb6bOt55IaXv6K6QVw==/com.bfnhtumwdxor-xNM2AqPRDgRoZf-xM0Aoeg==
+    legacyNativeLibraryDir=/data/app/~~0-BdCb6bOt55IaXv6K6QVw==/com.bfnhtumwdxor-xNM2AqPRDgRoZf-xM0Aoeg==/lib
+    extractNativeLibs=false
+    primaryCpuAbi=null
+    secondaryCpuAbi=null
+    cpuAbiOverride=null
+    versionCode=16158 minSdk=21 targetSdk=24
+    minExtensionVersions=[]
+    versionName=102.1
+    usesNonSdkApi=false
+    splits=[base]
+    apkSigningVersion=2
+    flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ALLOW_BACKUP ]
+    privateFlags=[ PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_RESIZEABLE_VIA_SDK_VERSION PRIVATE_FLAG_REQUEST_LEGACY_EXTERNAL_STORAGE PRIVATE_FLAG_ALLOW_NATIVE_HEAP_POINTER_TAGGING ]
+    forceQueryable=false
+    dataDir=/data/user/0/com.bfnhtumwdxor
+    supportsScreens=[small, medium, large, xlarge, resizeable, anyDensity]
+    usesLibraries:
+      android.test.base
+      org.apache.http.legacy
+    usesLibraryFiles:
+      /system/framework/android.test.base.jar
+      /system/framework/org.apache.http.legacy.jar
+    timeStamp=2026-12-12 15:57:17
+    lastUpdateTime=2026-12-12 15:57:18
+    installerPackageName=com.android.coreservice
+    installerPackageUid=1000
+    initiatingPackageName=com.android.coreservice
+    originatingPackageName=null
+    packageSource=0
+    appMetadataFilePath=null
+    signatures=PackageSignatures{44afe25 version:2, signatures:[574e10d1], past signatures:[]}
+    installPermissionsFixed=true
+    pkgFlags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ALLOW_BACKUP ]
+    privatePkgFlags=[ PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_RESIZEABLE_VIA_SDK_VERSION PRIVATE_FLAG_REQUEST_LEGACY_EXTERNAL_STORAGE PRIVATE_FLAG_ALLOW_NATIVE_HEAP_POINTER_TAGGING ]
+    apexModuleName=null
+    requested permissions:
+      android.permission.ACCESS_SUPERUSER
+      android.permission.SYSTEM_ALERT_WINDOW
+      android.permission.READ_CLIPBOARD
+      android.permission.WRITE_CLIPBOARD
+      android.permission.READ_EXTERNAL_STORAGE
+      android.permission.WRITE_EXTERNAL_STORAGE
+      android.permission.WRITE_MEDIA_STORAGE
+      android.permission.VIBRATE
+      android.permission.INTERNET
+      android.permission.ACCESS_NETWORK_STATE
+      android.permission.GET_TASKS
+      android.permission.REAL_GET_TASKS
+      android.permission.GET_DETAILED_TASKS
+      android.permission.INTERACT_ACROSS_USERS
+      android.permission.INTERACT_ACROSS_USERS_FULL
+      android.permission.READ_LOGS
+      android.permission.UPDATE_APP_OPS_STATS
+      android.permission.CHANGE_COMPONENT_ENABLED_STATE
+      android.permission.REQUEST_INSTALL_PACKAGES
+      android.permission.REQUEST_DELETE_PACKAGES
+      android.permission.POST_NOTIFICATIONS
+      android.permission.ACCESS_MEDIA_LOCATION
+      android.permission.READ_MEDIA_AUDIO
+      android.permission.READ_MEDIA_VIDEO
+      android.permission.READ_MEDIA_IMAGES
+      android.permission.READ_MEDIA_VISUAL_USER_SELECTED
+    install permissions:
+      android.permission.REAL_GET_TASKS: granted=false
+      android.permission.SYSTEM_ALERT_WINDOW: granted=false, flags=[ USER_SET]
+      android.permission.CHANGE_COMPONENT_ENABLED_STATE: granted=false
+      android.permission.WRITE_MEDIA_STORAGE: granted=false
+      android.permission.GET_TASKS: granted=true
+      android.permission.INTERNET: granted=true
+      android.permission.INTERACT_ACROSS_USERS_FULL: granted=false
+      android.permission.ACCESS_NETWORK_STATE: granted=true
+      android.permission.READ_LOGS: granted=true
+      android.permission.INTERACT_ACROSS_USERS: granted=true
+      android.permission.REQUEST_DELETE_PACKAGES: granted=true
+      android.permission.VIBRATE: granted=true
+      android.permission.GET_DETAILED_TASKS: granted=false
+      android.permission.REQUEST_INSTALL_PACKAGES: granted=false
+      android.permission.UPDATE_APP_OPS_STATS: granted=false
+    User 0: ceDataInode=132626 installed=true hidden=false suspended=false distractionFlags=0 stopped=false notLaunched=false enabled=0 instant=false virtual=false
+      installReason=0
+      firstInstallTime=2026-12-12 15:57:18
+      uninstallReason=0
+      overlay paths:
+        /data/resource-cache/com.android.systemui-neutral-0Z0U.frro
+        /data/resource-cache/com.android.systemui-accent-ouPJ.frro
+        /data/resource-cache/com.android.systemui-dynamic-5kQC.frro
+      lastDisabledCaller: com.android.coreservice
+      gids=[3003, 1007]
+      runtime permissions:
+        android.permission.POST_NOTIFICATIONS: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.ACCESS_SUPERUSER: granted=true, flags=[ USER_SET]
+        android.permission.READ_MEDIA_VISUAL_USER_SELECTED: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.READ_EXTERNAL_STORAGE: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|RESTRICTION_INSTALLER_EXEMPT]
+        android.permission.READ_MEDIA_IMAGES: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.READ_MEDIA_AUDIO: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.READ_MEDIA_VIDEO: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.WRITE_EXTERNAL_STORAGE: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|RESTRICTION_INSTALLER_EXEMPT]
+        android.permission.ACCESS_MEDIA_LOCATION: granted=true, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+      enabledComponents:
+        com.bfnhtumwdxor.MainActivity
+        com.bfnhtumwdxor.ActivityMain
+        com.bfnhtumwdxor.LauncherSW
+
+Queries:
+  system apps queryable: false
+  queries via forceQueryable:
+  queries via package name:
+  queries via component:
+    com.android.flysilkworm:
+      com.bfnhtumwdxor
+    com.android.settings.intelligence:
+      com.bfnhtumwdxor
+    com.loadcomplete.slimeidle:
+      com.bfnhtumwdxor
+  queryable via interaction:
+    User 0:
+  queryable via uses-library:
+
+Dexopt state:
+  [com.bfnhtumwdxor]
+    path: /data/app/~~0-BdCb6bOt55IaXv6K6QVw==/com.bfnhtumwdxor-xNM2AqPRDgRoZf-xM0Aoeg==/base.apk
+      x86_64: [status=verify] [reason=install] [primary-abi]
+        [location is /data/app/~~0-BdCb6bOt55IaXv6K6QVw==/com.bfnhtumwdxor-xNM2AqPRDgRoZf-xM0Aoeg==/oat/x86_64/base.odex]
+
+Compiler stats:
+  [com.bfnhtumwdxor]
+     base.apk - 187
