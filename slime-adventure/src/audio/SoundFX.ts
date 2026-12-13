@@ -42,10 +42,10 @@ class SoundFXEngine {
     return this.bgmEnabled;
   }
 
-  public haptic(ms = 12): void {
+  public haptic(pattern: number | number[] = 12): void {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
-        navigator.vibrate(ms);
+        navigator.vibrate(pattern);
       } catch {
         // ignore
       }
@@ -263,6 +263,167 @@ class SoundFXEngine {
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.18);
+  }
+
+  /** 蓄力升调滤波器扫描（Sweep），用于红/彩特写前摇 */
+  public playSummonCharge(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.36);
+
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(4, now);
+    filter.frequency.setValueAtTime(240, now);
+    filter.frequency.exponentialRampToValueAtTime(2400, now + 0.36);
+
+    gain.gain.setValueAtTime(0.02, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.3);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+
+    osc.connect(filter).connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.42);
+  }
+
+  /** 传说（金）明亮大三和弦 + 金属星芒高频泛音 */
+  public playSummonGold(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const chord = [523.25, 659.25, 783.99, 1046.5, 1567.98];
+    chord.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i >= 3 ? 'sine' : 'triangle';
+      const t = now + i * 0.045;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(i >= 3 ? 0.06 : 0.09, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.5);
+    });
+    this.haptic(25);
+  }
+
+  /** 神话（红）低频次声波冲击 + 雷电白噪爆发 */
+  public playSummonMythic(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 低频次声波冲击（Sub-bass Drop）
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.52);
+    subGain.gain.setValueAtTime(0.24, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    sub.connect(subGain).connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.6);
+
+    // 雷电白噪爆发
+    const bufSize = Math.floor(ctx.sampleRate * 0.32);
+    const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.4);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(750, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.15, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    noise.connect(filter).connect(nGain).connect(ctx.destination);
+    noise.start(now);
+
+    // 红莲强力定音双音
+    [440, 880].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      const t = now + 0.08 + i * 0.06;
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.07, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.47);
+    });
+
+    this.haptic([20, 40, 80]);
+  }
+
+  /** 永恒（彩）宽广五声琶音高潮 + 圣洁尾音 */
+  public playSummonExotic(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1318.51, 1567.98, 2093.0];
+    pentatonic.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+      const t = now + i * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.085, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.72);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.75);
+    });
+    this.haptic([25, 35, 60, 40, 90]);
+  }
+
+  /** 太古伪装反转：高频短促玻璃碎裂噪声 + 瞬间反转重击 */
+  public playFakeoutShatter(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 玻璃碎裂高频噪声
+    const bufSize = Math.floor(ctx.sampleRate * 0.22);
+    const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.8);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2200, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.16, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    noise.connect(hp).connect(nGain).connect(ctx.destination);
+    noise.start(now);
+
+    // 反转重击 + 闪亮高音
+    const impact = ctx.createOscillator();
+    const iGain = ctx.createGain();
+    impact.type = 'triangle';
+    impact.frequency.setValueAtTime(210, now + 0.04);
+    impact.frequency.exponentialRampToValueAtTime(1180, now + 0.24);
+    iGain.gain.setValueAtTime(0.11, now + 0.04);
+    iGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    impact.connect(iGain).connect(ctx.destination);
+    impact.start(now + 0.04);
+    impact.stop(now + 0.36);
+
+    this.haptic([18, 30, 55]);
   }
 }
 

@@ -933,14 +933,19 @@ export function App() {
         {/* 抽卡结果弹窗 */}
         {gachaModal && (
           <GachaResultModal
+            engine={engine}
             results={gachaModal.items}
             pool={gachaModal.pool}
             gems={snapshot.gems}
+            stageLabel={snapshot.stageLabel}
             animationTier={gachaModal.animationTier}
             repeatCost={engine.summon.calculatePullCost(gachaModal.pool, 11).gemCost}
+            repeat35Cost={engine.summon.calculatePullCost(gachaModal.pool, 35).gemCost}
             fastMode={engine.summon.fastMode}
             onPullAgain={handlePullGacha}
             onEnhancePool={handleEnhanceFromGacha}
+            onOpenShop={() => setShopOpen(true)}
+            onMutate={refreshAndPersist}
             onClose={() => setGachaModal(null)}
           />
         )}

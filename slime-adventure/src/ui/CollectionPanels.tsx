@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Check, Coins, Gem, Gift, Sparkles, Wand2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Coins, Download, Gem, Gift, Sparkles, Wand2 } from 'lucide-react';
 import { soundFX } from '../audio/SoundFX';
 import { BattleEngine, OfflineRewardInfo } from '../core/BattleEngine';
 import {
@@ -25,6 +25,8 @@ import {
 } from '../data/catalog';
 
 import { collectionArt } from './collectionArt';
+import { SummonStageOverlay } from './SummonStageOverlay';
+import { generateSummonReportCard } from './SummonReportCard';
 
 function formatPercent(val: number): string {
   const pct = val * 100;
@@ -648,117 +650,401 @@ export function GachaShopPanel({ engine, gems, onPull, onDailyFreePull, onMutate
 }
 
 export function GachaResultModal({
+  engine,
   results,
   pool,
   gems,
+  stageLabel,
   animationTier,
   repeatCost,
+  repeat35Cost,
   fastMode,
   onPullAgain,
   onEnhancePool,
+  onOpenShop,
+  onMutate,
   onClose,
 }: {
+  engine: BattleEngine;
   results: GachaPullResult[];
   pool: PoolType;
   gems: number;
+  stageLabel?: string;
   animationTier?: SummonAnimationTier;
   repeatCost: number;
+  repeat35Cost?: number;
   fastMode?: boolean;
   onPullAgain: (pool: PoolType, pulls: 11 | 35) => void;
   onEnhancePool: (pool: PoolType) => void;
+  onOpenShop?: () => void;
+  onMutate?: (toast?: string) => void;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [stage, setStage] = useState<'cinematic' | 'result'>('result');
   const [revealedCount, setRevealedCount] = useState(0);
+  const [fakeoutRevealed, setFakeoutRevealed] = useState<Record<number, boolean>>({});
+  const [reportUrl, setReportUrl] = useState<string | null>(null);
+  const [reportBusy, setReportBusy] = useState(false);
 
+  // 高阶置顶：永恒/神话 > 太古 > NEW > 其余品质降序
+  const sortedResults = useMemo(() => {
+    return [...results].sort((a, b) => {
+      const scoreA = RARITY_MAP[a.rarity].order * 100 + (a.isAncient ? 50 : 0) + (a.isNew ? 10 : 0);
+      const scoreB = RARITY_MAP[b.rarity].order * 100 + (b.isAncient ? 50 : 0) + (b.isNew ? 10 : 0);
+      return scoreB - scoreA;
+    });
+  }, [results]);
+
+  const featuredItem = sortedResults[0];
+  const hasHighlight = useMemo(
+    () => results.some((r) => RARITY_MAP[r.rarity].order >= 5 || r.isAncient),
+    [results]
+  );
+
+  const pendingUpgrades = useMemo(() => {
+    if (pool !== 'equip') return [];
+    const seen = new Set<string>();
+    const list: GachaPullResult[] = [];
+    for (const r of sortedResults) {
+      if (!r.hasPendingAffixUpgrade || seen.has(r.id)) continue;
+      const st = engine.collection.getItemState(r.id);
+      if (st.pendingAffixes && st.pendingAffixes.length > 0) {
+        seen.add(r.id);
+        list.push(r);
+      }
+    }
+    return list;
+  }, [pool, sortedResults, engine, results]);
+
+  // 原生 <dialog> top-layer 打开管理
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, []);
+
+  // 每次抽卡结果变化时，重置演出阶段与战报预览
+  useEffect(() => {
+    setReportUrl(null);
+    setFakeoutRevealed({});
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduced && animationTier && animationTier !== 'normal' && featuredItem) {
+      setStage('cinematic');
+      setRevealedCount(0);
+    } else {
+      setStage('result');
+    }
+  }, [results, animationTier, featuredItem]);
+
+  // 进入 result 阶段后触发 3D 翻牌与太古伪装反转序列
+  useEffect(() => {
+    if (stage !== 'result') return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced || (fastMode && animationTier === 'normal')) {
-      setRevealedCount(results.length);
+      const allShattered: Record<number, boolean> = {};
+      sortedResults.forEach((item, i) => {
+        if (item.isFakeout) allShattered[i] = true;
+      });
+      setFakeoutRevealed(allShattered);
+      setRevealedCount(sortedResults.length);
       return;
     }
+
     setRevealedCount(0);
+    setFakeoutRevealed({});
     let current = 0;
     let timer: number;
+    const extraTimers: number[] = [];
+
     const reveal = () => {
-      const item = results[current];
+      const idx = current;
+      const item = sortedResults[idx];
       if (!item) return;
       const high = RARITY_MAP[item.rarity].order >= 3;
-      if (high || current % 3 === 0) soundFX.playGachaFlip(high);
+      if (item.isFakeout) {
+        soundFX.playGachaFlip(false);
+        const shatterTimer = window.setTimeout(() => {
+          soundFX.playFakeoutShatter();
+          setFakeoutRevealed((prev) => ({ ...prev, [idx]: true }));
+        }, 260);
+        extraTimers.push(shatterTimer);
+      } else if (high || idx % 3 === 0) {
+        soundFX.playGachaFlip(high);
+      }
       setRevealedCount(++current);
-      if (current < results.length) {
-        const pause = item.isFakeout ? 480 : high ? 180 : results.length > 15 ? 36 : 72;
-        timer = window.setTimeout(reveal, fastMode ? 40 : pause);
+      if (current < sortedResults.length) {
+        const pause = item.isFakeout ? 560 : high ? 170 : sortedResults.length > 15 ? 36 : 70;
+        timer = window.setTimeout(reveal, fastMode && !item.isFakeout ? 36 : pause);
       }
     };
-    timer = window.setTimeout(reveal, 180);
-    return () => window.clearTimeout(timer);
-  }, [results, fastMode, animationTier]);
+
+    timer = window.setTimeout(reveal, 140);
+    return () => {
+      window.clearTimeout(timer);
+      extraTimers.forEach((t) => window.clearTimeout(t));
+    };
+  }, [stage, sortedResults, fastMode, animationTier]);
+
+  const revealAllNow = () => {
+    const allShattered: Record<number, boolean> = {};
+    sortedResults.forEach((item, i) => {
+      if (item.isFakeout) allShattered[i] = true;
+    });
+    setFakeoutRevealed(allShattered);
+    setRevealedCount(sortedResults.length);
+  };
+
+  const handleGenerateReport = async () => {
+    if (reportBusy) return;
+    setReportBusy(true);
+    try {
+      const url = await generateSummonReportCard({
+        pool,
+        items: results,
+        stageLabel: stageLabel ?? '冒险中',
+      });
+      if (url) setReportUrl(url);
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
+  const cost35 = repeat35Cost ?? repeatCost * 3;
+  const need11 = Math.max(0, repeatCost - gems);
+  const need35 = Math.max(0, cost35 - gems);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h3>
-            召唤结果 · {results.length} 件
-            {animationTier && animationTier !== 'normal' && (
-              <span className="summon-highlight">最高 {RARITY_MAP[results[0].rarity].name}</span>
+    <dialog
+      ref={dialogRef}
+      className={`summon-native-dialog ${stage === 'cinematic' ? 'is-cinematic' : ''}`}
+      aria-labelledby="summon-result-title"
+      onCancel={(e) => {
+        if (stage === 'cinematic') {
+          e.preventDefault();
+          return;
+        }
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (stage === 'result' && e.target === dialogRef.current) {
+          onClose();
+        }
+      }}
+    >
+      {stage === 'cinematic' && animationTier && animationTier !== 'normal' && featuredItem ? (
+        <SummonStageOverlay
+          tier={animationTier}
+          featured={featuredItem}
+          onComplete={() => setStage('result')}
+        />
+      ) : (
+        <div className="modal-card summon-result-card">
+          <div className="modal-header summon-result-head">
+            <h3 id="summon-result-title">
+              召唤结果 · {results.length} 件
+              {animationTier && animationTier !== 'normal' && featuredItem && (
+                <span className="summon-highlight">最高 {RARITY_MAP[featuredItem.rarity].name}</span>
+              )}
+            </h3>
+            {revealedCount < sortedResults.length && (
+              <button type="button" className="mini-action-btn secondary" onClick={revealAllNow}>
+                全部翻开
+              </button>
             )}
-          </h3>
-        </div>
-        <div className="gacha-result-grid">
-          {results.map((r, idx) => {
-            const rarity = RARITY_MAP[r.rarity];
-            const revealed = idx < revealedCount;
-            const isHigh = rarity.order >= 3;
-            return (
-              <div
-                key={`${r.id}-${idx}`}
-                className={`gacha-cell ${revealed ? 'revealed' : 'unrevealed'} ${isHigh && revealed ? 'high-rarity' : ''} ${r.isFakeout && revealed ? 'surprise' : ''}`}
-                style={{
-                  borderColor: revealed ? rarity.border : '#5c402e',
-                  background: revealed ? rarity.bg : '#2b1e17',
-                  boxShadow: revealed ? `0 0 ${isHigh ? 18 : 10}px ${rarity.glow}` : 'none',
-                }}
-              >
-                {revealed ? (
-                  <>
-                    {(r.isNew || r.isAncient) && <span className="new-badge">{r.isAncient ? '太古' : '新'}</span>}
-                    <img className="gacha-cell-art" src={collectionArt(r.pool, r.id)} alt="" />
-                    <div className="gacha-cell-name">{r.name}</div>
-                    <div className="gacha-cell-rarity" style={{ color: rarity.color }}>
-                      {rarity.name}
-                      {r.isWishlistHit ? ' ★' : ''}
-                    </div>
-                  </>
-                ) : (
-                  <img src="/assets/icons/nav-summon.png" width={32} alt="待揭晓" />
-                )}
+          </div>
+
+          {reportUrl ? (
+            <div className="summon-report-preview">
+              <img src={reportUrl} alt="欧皇战报卡" className="summon-report-img" />
+              <div className="summon-report-actions">
+                <a href={reportUrl} download={`slime-summon-report-${Date.now()}.png`} className="modal-confirm-btn">
+                  <Download size={14} />
+                  保存战报 PNG
+                </a>
+                <button type="button" className="mini-action-btn secondary" onClick={() => setReportUrl(null)}>
+                  返回结果
+                </button>
               </div>
-            );
-          })}
+            </div>
+          ) : (
+            <>
+              <div className="gacha-result-grid">
+                {sortedResults.map((r, idx) => {
+                  const rarity = RARITY_MAP[r.rarity];
+                  const revealed = idx < revealedCount;
+                  const isDisguised = Boolean(r.isFakeout && revealed && !fakeoutRevealed[idx]);
+                  const isShattered = Boolean(r.isFakeout && revealed && fakeoutRevealed[idx]);
+                  const displayRarity = isDisguised ? RARITY_MAP.rare : rarity;
+                  const isHigh = !isDisguised && rarity.order >= 3;
+                  const isTopGlow = !isDisguised && (rarity.order >= 5 || r.isAncient);
+
+                  return (
+                    <div
+                      key={`${r.id}-${idx}`}
+                      className={`gacha-cell ${revealed ? 'revealed' : 'unrevealed'} ${isHigh && revealed ? 'high-rarity' : ''} ${isDisguised ? 'fakeout-disguise' : ''} ${isShattered ? 'surprise fakeout-shatter' : ''} ${isTopGlow && revealed ? 'top-shimmer' : ''}`}
+                      style={{
+                        borderColor: revealed ? (r.isAncient && !isDisguised ? '#f472b6' : displayRarity.border) : '#5c402e',
+                        background: revealed ? displayRarity.bg : '#2b1e17',
+                        boxShadow: revealed ? `0 0 ${isHigh ? 18 : 10}px ${displayRarity.glow}` : 'none',
+                      }}
+                    >
+                      {revealed ? (
+                        isDisguised ? (
+                          <>
+                            <span className="new-badge" style={{ background: '#7c3aed' }}>
+                              异动…
+                            </span>
+                            <img className="gacha-cell-art" src="/assets/icons/nav-summon.png" alt="能量异动" />
+                            <div className="gacha-cell-name">神秘共鸣</div>
+                            <div className="gacha-cell-rarity" style={{ color: displayRarity.color }}>
+                              即将蜕变
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            {(r.isNew || r.isAncient) && (
+                              <span className={`new-badge ${r.isAncient ? 'ancient' : ''}`}>
+                                {r.isAncient ? '✨太古' : '新'}
+                              </span>
+                            )}
+                            <img className="gacha-cell-art" src={collectionArt(r.pool, r.id)} alt="" />
+                            <div className="gacha-cell-name">{r.name}</div>
+                            <div className="gacha-cell-rarity" style={{ color: rarity.color }}>
+                              {rarity.name}
+                              {r.isWishlistHit ? ' ★' : ''}
+                            </div>
+                          </>
+                        )
+                      ) : (
+                        <img src="/assets/icons/nav-summon.png" width={32} alt="待揭晓" />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {pendingUpgrades.length > 0 && (
+                <div className="summon-affix-compare-list">
+                  {pendingUpgrades.map((item) => {
+                    const st = engine.collection.getItemState(item.id);
+                    if (!st.pendingAffixes) return null;
+                    const oldScore = scoreEquipAffixes(st.affixes, st.isAncient);
+                    const newScore = scoreEquipAffixes(st.pendingAffixes, st.pendingAncient);
+                    return (
+                      <div key={item.id} className="summon-affix-compare-card">
+                        <div className="summon-affix-compare-title">
+                          <span>✨ {item.name} · 副词条对比</span>
+                          <span className="summon-affix-score">
+                            现 {oldScore} → 新 <b>{newScore}</b>
+                          </span>
+                        </div>
+                        <div className="summon-affix-compare-desc">
+                          {st.pendingAffixes.map((a) => a.label).join(' / ')}
+                        </div>
+                        <div className="summon-affix-compare-actions">
+                          <button
+                            type="button"
+                            className="mini-action-btn primary"
+                            onClick={() => {
+                              engine.resolveEquipPendingAffixes(item.id, true);
+                              onMutate?.(`已为 ${item.name} 替换为更优副词条`);
+                            }}
+                          >
+                            替换为新词条
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-action-btn secondary"
+                            onClick={() => {
+                              engine.resolveEquipPendingAffixes(item.id, false);
+                              onMutate?.(`已保留 ${item.name} 原副词条`);
+                            }}
+                          >
+                            保留旧词条
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          <div className="modal-footer summon-modal-footer">
+            <button
+              type="button"
+              className={`mini-action-btn secondary ${!(hasHighlight && !reportUrl) ? 'full-span' : ''}`}
+              onClick={() => onEnhancePool(pool)}
+            >
+              一键 5 合 1
+            </button>
+            {hasHighlight && !reportUrl && (
+              <button
+                type="button"
+                className="mini-action-btn primary"
+                disabled={reportBusy}
+                onClick={handleGenerateReport}
+              >
+                {reportBusy ? '生成中…' : '✨ 欧皇战报'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={`gacha-pull-btn ${need11 > 0 ? 'need-topup' : ''}`}
+              onClick={() => {
+                if (need11 > 0) {
+                  onClose();
+                  onOpenShop?.();
+                } else {
+                  onPullAgain(pool, 11);
+                }
+              }}
+            >
+              <span>{need11 > 0 ? `差 ${need11} 钻 · 去补给` : '再来 11 次'}</span>
+              {need11 === 0 && (
+                <span className="gacha-cost">
+                  <Gem size={12} /> {repeatCost}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={`gacha-pull-btn mega ${need35 > 0 ? 'need-topup' : ''}`}
+              onClick={() => {
+                if (need35 > 0) {
+                  onClose();
+                  onOpenShop?.();
+                } else {
+                  onPullAgain(pool, 35);
+                }
+              }}
+            >
+              <span>{need35 > 0 ? `差 ${need35} 钻 · 去补给` : '再来 35 次'}</span>
+              {need35 === 0 && (
+                <span className="gacha-cost">
+                  <Gem size={12} /> {cost35}
+                </span>
+              )}
+            </button>
+
+            <button type="button" className="modal-confirm-btn full" onClick={onClose}>
+              <Check size={15} />
+              收下全部
+            </button>
+          </div>
         </div>
-        <div className="modal-footer">
-          <button type="button" className="mini-action-btn secondary" onClick={() => onEnhancePool(pool)}>
-            一键 5 合 1
-          </button>
-          <button
-            type="button"
-            className="gacha-pull-btn"
-            disabled={gems < repeatCost}
-            onClick={() => onPullAgain(pool, 11)}
-          >
-            <span>再来 11 连</span>
-            <span className="gacha-cost">
-              <Gem size={12} /> {repeatCost}
-            </span>
-          </button>
-          <button type="button" className="modal-confirm-btn" onClick={onClose}>
-            <Check size={15} />
-            收下全部
-          </button>
-        </div>
-      </div>
-    </div>
+      )}
+    </dialog>
   );
 }
 
