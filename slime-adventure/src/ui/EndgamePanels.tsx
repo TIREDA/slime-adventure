@@ -11,6 +11,7 @@ import {
   TRAIT_STAT_LABELS,
   TraitColor,
   VILLAGE_BUILDINGS,
+  getRelicEvolutionMeta,
 } from '../core/EndgameSystem';
 
 interface EndgamePanelProps {
@@ -27,7 +28,7 @@ export function RelicPanel({ engine, onMutate }: EndgamePanelProps) {
         const list = RELIC_CATALOG.filter((r) => r.slot === slot.id);
         return (
           <div key={slot.id} className="relic-slot-group">
-            <div className="relic-slot-title">【{slot.name}槽位】流派遗物（二选一装备，双件均享持有加成）</div>
+            <div className="relic-slot-title">【{slot.name}槽位】流派遗物（三选一装备，全件均享持有加成）</div>
             <div className="relic-pair">
               {list.map((def) => {
                 const lv = eg.relicLevels[def.id] || 0;
@@ -35,11 +36,13 @@ export function RelicPanel({ engine, onMutate }: EndgamePanelProps) {
                 const equipped = eg.equippedRelics[def.slot] === def.id;
                 const cost = eg.getRelicUpgradeCost(def);
                 const effPct = Math.round(def.baseEffectVal * (1 + Math.max(0, lv - 1) * 0.2) * 100);
+                const evo = getRelicEvolutionMeta(def, Math.max(1, lv));
 
                 return (
                   <div
                     key={def.id}
                     className={`relic-card ${unlocked ? '' : 'locked'} ${equipped ? 'equipped' : ''}`}
+                    style={unlocked ? { borderColor: equipped ? 'var(--jelly-green)' : evo.color } : undefined}
                     onClick={() => {
                       if (unlocked && engine.equipRelic(def.id)) {
                         onMutate(`已装备流派遗物【${def.name}】！`);
@@ -51,7 +54,9 @@ export function RelicPanel({ engine, onMutate }: EndgamePanelProps) {
                       <span className="relic-icon">{def.icon}</span>
                       <div>
                         <div className="relic-name">{def.name}</div>
-                        <div className="relic-lv">{unlocked ? `Lv.${lv}` : '未解锁'}</div>
+                        <div className="relic-lv" style={{ color: evo.color }}>
+                          {evo.label} · {unlocked ? `Lv.${lv}` : '未解锁'}
+                        </div>
                       </div>
                     </div>
                     <div className="relic-desc">

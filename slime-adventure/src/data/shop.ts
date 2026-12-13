@@ -1,4 +1,4 @@
-import { SlimeId } from './slimes';
+import { MECH_PASS_STAGE, SlimeId } from './slimes';
 
 export type ShopCategory = 'featured' | 'pass' | 'gems';
 
@@ -207,10 +207,11 @@ export const STAGE_PASS_MILESTONES: StagePassMilestone[] = [
     ],
   },
   {
-    stageIndex: 40,
+    stageIndex: MECH_PASS_STAGE,
     stageLabel: '4-10',
     freeRewards: [{ type: 'currency', currency: 'gems', amount: 500 }],
     premiumRewards: [
+      { type: 'slime', slimeId: 'mech', duplicateCrystals: 120 },
       { type: 'currency', currency: 'gems', amount: 1400 },
       { type: 'currency', currency: 'traitPoints', amount: 240 },
     ],

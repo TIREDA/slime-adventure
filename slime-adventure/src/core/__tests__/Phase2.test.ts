@@ -106,11 +106,11 @@ describe('特性洗练升级', () => {
 });
 
 describe('图鉴扩容与守恒', () => {
-  it('数量对齐首批目标', () => {
-    expect(WEAPON_CATALOG).toHaveLength(28);
-    expect(ARMOR_CATALOG).toHaveLength(28);
-    expect(SKILL_CATALOG).toHaveLength(18);
-    expect(COMPANION_CATALOG).toHaveLength(18);
+  it('数量对齐 184 件完整图鉴目标', () => {
+    expect(WEAPON_CATALOG).toHaveLength(56);
+    expect(ARMOR_CATALOG).toHaveLength(56);
+    expect(SKILL_CATALOG).toHaveLength(36);
+    expect(COMPANION_CATALOG).toHaveLength(36);
   });
 
   it('ID 唯一且 nextTierId 均有效', () => {

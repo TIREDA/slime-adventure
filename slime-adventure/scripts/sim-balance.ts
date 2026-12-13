@@ -78,6 +78,9 @@ function runSimulation(mode: 'f2p' | 'light_spender', seed: number, SIM_MINUTES 
         }
       }
 
+      if (engine.canAssist(0) && !engine.meta.assists[0]) engine.setAssist(0, 'venom');
+      if (engine.canAssist(1) && !engine.meta.assists[1]) engine.setAssist(1, 'stone');
+
       // 自动买属性（模拟玩家连点 ×10 / ×1）
       const priority: StatKey[] = ['atk', 'hp', 'hpRegen', 'aspd', 'critRate', 'critDmg'];
       for (const key of priority) {

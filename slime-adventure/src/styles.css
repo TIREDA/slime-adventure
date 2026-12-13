@@ -1148,7 +1148,7 @@ body,
 
 .relic-pair {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
   gap: 8px;
 }
 
@@ -1944,3 +1944,23 @@ button:focus-visible { outline: 2px solid #135aac; outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
   .gacha-cell, .gacha-cell.high-rarity, .gacha-cell.surprise { transition: none; animation: none; }
 }
+
+.legion-slots { display: flex; gap: 6px; }
+.legion-slots button {
+  flex: 1;
+  min-height: 36px;
+  border: 2px solid #e5d3bd;
+  background: #fffaf1;
+  color: var(--ink-cocoa);
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.legion-slots button[aria-pressed=true] { border-color: #34ad83; background: #dcffed; }
+.legion-slots button:disabled { opacity: .65; }
+.legion-help, .legion-source { font-size: 11px; color: var(--ink-soft); }
+.legion-help { margin: 6px 0 10px; }
+.legion-source { max-width: 76px; text-align: center; }
+.slime-avatar b { position: absolute; top: -5px; right: -4px; font-size: 16px; }
+.slime-title-row { flex-wrap: wrap; gap: 3px; }
+.slime-actions { max-width: 104px; }

@@ -1,6 +1,7 @@
 import { BigNumber, BigNumberJSON } from './BigNumber';
 import { CollectionSaveData } from './CollectionSystem';
 import { EndgameSaveData } from './EndgameSystem';
+import { EventSchedulerSaveData } from './EventScheduler';
 import { StatLevels, createInitialStatLevels } from './GrowthSystem';
 import { MetaSaveData } from './MetaProgressSystem';
 import { QuestSaveData } from './QuestSystem';
@@ -56,6 +57,7 @@ export interface SaveDataV6 {
   endgame: EndgameSaveData;
   shop: ShopSaveData | null;
   summon: SummonMetaSaveData | null;
+  events?: EventSchedulerSaveData | null;
 }
 
 export interface SaveDataV5 {
@@ -73,6 +75,7 @@ export interface SaveDataV5 {
   endgame: EndgameSaveData;
   shop: ShopSaveData | null;
   summon: SummonMetaSaveData | null;
+  events?: EventSchedulerSaveData | null;
 }
 
 export interface SaveDataV4 {
@@ -139,6 +142,7 @@ export interface ParsedSaveState {
   endgame: EndgameSaveData | null;
   shop: ShopSaveData | null;
   summon: SummonMetaSaveData | null;
+  events: EventSchedulerSaveData | null;
   offlineReward: OfflineRewardInfo | null;
 }
 
@@ -183,6 +187,7 @@ export function parseSaveData(initialSave?: AnySaveData | null, now = Date.now()
       : null;
   const shop = initialSave.version === 5 || initialSave.version === 6 ? (initialSave.shop ?? null) : null;
   const summon = initialSave.version === 5 || initialSave.version === 6 ? (initialSave.summon ?? null) : null;
+  const events = initialSave.version === 6 ? (initialSave.events ?? null) : null;
   const offlineCapMinutes = shop?.privileges?.offlineCap12h ? 720 : 480;
 
   return {
@@ -198,6 +203,7 @@ export function parseSaveData(initialSave?: AnySaveData | null, now = Date.now()
     endgame,
     shop,
     summon,
+    events,
     offlineReward: computeOfflineReward(stageIndex, initialSave.savedAt, now, offlineCapMinutes),
   };
 }

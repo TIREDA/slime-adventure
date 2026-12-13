@@ -1,4 +1,10 @@
-export type DungeonId = 'boss_rush' | 'gold_rush' | 'village_raid' | 'dwarven_king';
+export type DungeonId =
+  | 'boss_rush'
+  | 'gold_rush'
+  | 'village_raid'
+  | 'dwarven_king'
+  | 'rune_secret'
+  | 'pet_paradise';
 
 export interface DungeonDef {
   id: DungeonId;
@@ -51,6 +57,26 @@ export const DUNGEON_CATALOG: DungeonDef[] = [
     timeLimitSec: 20,
     dailyKeys: 3,
     rewardLabel: '免费装备/技能抽卡',
+  },
+  {
+    id: 'rune_secret',
+    name: '符文秘境',
+    subtitle: '守卫秘境波次，海量产出装备重铸石与特性洗练点',
+    icon: '🔮',
+    accentColor: '#ec4899',
+    timeLimitSec: 20,
+    dailyKeys: 3,
+    rewardLabel: '重铸石 & 洗练点',
+  },
+  {
+    id: 'pet_paradise',
+    name: '萌宠乐园',
+    subtitle: '追击淘气萌宠 Boss，赢取同伴召唤券与进化水晶',
+    icon: '🐾',
+    accentColor: '#06b6d4',
+    timeLimitSec: 20,
+    dailyKeys: 3,
+    rewardLabel: '同伴券 & 进化水晶',
   },
 ];
 

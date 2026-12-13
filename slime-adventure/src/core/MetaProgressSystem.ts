@@ -1,5 +1,5 @@
 import { BLESSING_CATALOG, BlessingId, DUNGEON_CATALOG, DungeonId } from '../data/dungeons';
-import { SLIME_CATALOG, SlimeDef, SlimeId, getSlimeUpgradeCrystalCost } from '../data/slimes';
+import { FRAGMENTS_REQUIRED, SLIME_CATALOG, SlimeDef, SlimeId, getSlimeAttack, getSlimeUpgradeCrystalCost } from '../data/slimes';
 
 export interface SlimeOwnedState {
   unlocked: boolean;
@@ -17,6 +17,8 @@ export interface BlessingRuntimeState {
 }
 
 export interface MetaSaveData {
+  fragments?: { bat: number; priest: number };
+  assists?: (SlimeId | null)[];
   activeSlimeId: SlimeId;
   slimes: Record<SlimeId, SlimeOwnedState>;
   crystals: number;
@@ -26,6 +28,8 @@ export interface MetaSaveData {
 }
 
 export class MetaProgressSystem {
+  public fragments = { bat: 0, priest: 0 };
+  public assists: [SlimeId | null, SlimeId | null] = [null, null];
   public activeSlimeId: SlimeId = 'emerald';
   public slimes: Record<SlimeId, SlimeOwnedState>;
   public crystals = 10;
@@ -34,19 +38,17 @@ export class MetaProgressSystem {
   public blessings: Record<BlessingId, BlessingRuntimeState>;
 
   constructor(saved?: MetaSaveData | null) {
-    this.slimes = {
-      emerald: { unlocked: true, level: 1 },
-      flame: { unlocked: false, level: 1 },
-      frost: { unlocked: false, level: 1 },
-      thunder: { unlocked: false, level: 1 },
-      shadow: { unlocked: false, level: 1 },
-    };
+    this.slimes = Object.fromEntries(
+      SLIME_CATALOG.map(({ id }) => [id, { unlocked: id === 'emerald', level: 1 }])
+    ) as Record<SlimeId, SlimeOwnedState>;
 
     this.dungeons = {
       boss_rush: { level: 1, keys: 3 },
       gold_rush: { level: 1, keys: 3 },
       village_raid: { level: 1, keys: 3 },
       dwarven_king: { level: 1, keys: 3 },
+      rune_secret: { level: 1, keys: 3 },
+      pet_paradise: { level: 1, keys: 3 },
     };
 
     this.blessings = {
@@ -56,6 +58,9 @@ export class MetaProgressSystem {
     };
 
     if (saved) {
+      for (const id of ['bat', 'priest'] as const) {
+        this.fragments[id] = Math.min(FRAGMENTS_REQUIRED, Math.max(0, Math.floor(saved.fragments?.[id] ?? 0) || 0));
+      }
       if (saved.activeSlimeId && this.slimes[saved.activeSlimeId]) {
         this.activeSlimeId = saved.activeSlimeId;
       }
@@ -64,9 +69,16 @@ export class MetaProgressSystem {
           if (saved.slimes[s.id]) {
             this.slimes[s.id] = {
               unlocked: s.id === 'emerald' ? true : Boolean(saved.slimes[s.id].unlocked),
-              level: Math.max(1, saved.slimes[s.id].level || 1),
+              level: Math.min(200, Math.max(1, Math.floor(saved.slimes[s.id].level) || 1)),
             };
           }
+        }
+      }
+      if (!this.slimes[this.activeSlimeId]?.unlocked) this.activeSlimeId = 'emerald';
+      for (const slot of [0, 1] as const) {
+        const id = saved.assists?.[slot];
+        if (id && this.slimes[id]?.unlocked && id !== this.activeSlimeId && !this.assists.includes(id)) {
+          this.assists[slot] = id;
         }
       }
       this.crystals = Math.max(0, Math.floor(saved.crystals ?? 60));
@@ -96,6 +108,8 @@ export class MetaProgressSystem {
 
   public exportSave(): MetaSaveData {
     return {
+      fragments: { ...this.fragments },
+      assists: [...this.assists],
       activeSlimeId: this.activeSlimeId,
       slimes: JSON.parse(JSON.stringify(this.slimes)) as Record<SlimeId, SlimeOwnedState>,
       crystals: this.crystals,
@@ -111,6 +125,8 @@ export class MetaProgressSystem {
 
   public equipSlime(id: SlimeId): boolean {
     if (!this.slimes[id]?.unlocked) return false;
+    const slot = this.assists.indexOf(id);
+    if (slot !== -1) this.assists[slot] = this.activeSlimeId;
     this.activeSlimeId = id;
     return true;
   }
@@ -131,7 +147,7 @@ export class MetaProgressSystem {
     for (const def of SLIME_CATALOG) {
       const st = this.slimes[def.id];
       if (!st || !st.unlocked) continue;
-      atkBonus += def.baseOwnedAtkBonus + (st.level - 1) * def.perLevelOwnedAtk;
+      atkBonus += getSlimeAttack(def, st.level);
       hpBonus += def.baseOwnedHpBonus + (st.level - 1) * (def.perLevelOwnedAtk * 0.8);
     }
     return { atkMult: 1 + atkBonus, hpMult: 1 + hpBonus };

@@ -4,9 +4,17 @@ import { BattleEngine, DungeonResultModalInfo } from '../core/BattleEngine';
 import { getFeatureRule, isFeatureUnlocked } from '../core/UnlockSystem';
 import { RARITY_MAP } from '../data/catalog';
 import { BLESSING_CATALOG, DUNGEON_CATALOG } from '../data/dungeons';
-import { SLIME_CATALOG, getSlimeUpgradeCrystalCost } from '../data/slimes';
+import { SlimeMiniIcon } from './GameIcons';
+import { FRAGMENTS_REQUIRED, SKILL_EFFECTS, SLIME_CATALOG, getSlimeAttack, getSlimeUpgradeCrystalCost } from '../data/slimes';
 import { MiningAndResearchPanel, RelicPanel, TraitsPanel, VillagePanel } from './EndgamePanels';
 import { collectionArt } from './collectionArt';
+import {
+  EVENT_SHOP_CATALOG,
+  MONOPOLY_BOARD,
+  getDailyTrialInfo,
+  getTowerBossRule,
+  getUtc8Weekday,
+} from '../core/EventScheduler';
 
 interface MetaPanelProps {
   engine: BattleEngine;
@@ -46,6 +54,8 @@ export function BlessingStrip({ engine, onMutate }: MetaPanelProps) {
 export function SlimeRosterPanel({ engine, onMutate }: MetaPanelProps) {
   const [subTab, setSubTab] = useState<'roster' | 'relics' | 'traits'>('roster');
   const bonuses = engine.meta.getSlimeBonuses();
+  const [selected, select] = useState<0 | 1>(0);
+  const assists = engine.meta.assists;
 
   return (
     <div className="subpanel-wrap">
@@ -107,21 +117,36 @@ export function SlimeRosterPanel({ engine, onMutate }: MetaPanelProps) {
           </div>
 
           <div className="panel-scroll">
+            <div className="legion-slots">
+              {([0, 1] as const).map(slot => {
+                const member = SLIME_CATALOG.find(s => s.id === assists[slot]);
+                return (
+                  <button key={slot} type="button" disabled={!engine.canAssist(slot)}
+                    aria-pressed={selected === slot && engine.canAssist(slot)}
+                    onClick={() => select(slot)}>
+                    助战 {slot + 1} · {engine.canAssist(slot) ? member?.name ?? '待上阵' : slot ? '通关 3-10' : '通关 1-10'}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="legion-help">选择槽位后安排助战，每 12 秒释放一次大招，造成 70% 伤害。</div>
             {SLIME_CATALOG.map((def) => {
               const st = engine.meta.slimes[def.id];
               const isActive = engine.meta.activeSlimeId === def.id;
               const upgCost = getSlimeUpgradeCrystalCost(st.level);
-              const ownedAtkPct = Math.round((def.baseOwnedAtkBonus + (st.level - 1) * def.perLevelOwnedAtk) * 100);
+              const ownedAtkPct = Math.round(getSlimeAttack(def, st.level) * 100);
+              const slot = assists.indexOf(def.id);
+              const breakthrough = st.level < 100 && (st.level + 1) % 20 === 0;
 
               return (
                 <div key={def.id} className={`slime-card ${isActive ? 'active' : ''} ${st.unlocked ? '' : 'locked'}`}>
                   <div className="slime-avatar" style={{ borderColor: def.rarityColor }}>
-                    <img
+                    {['emerald', 'flame', 'frost', 'thunder', 'shadow'].includes(def.id) ? <img
                       src={`/assets/icons/slime-${def.id}.png`}
                       alt={def.name}
                       className="slime-avatar-img"
                       draggable={false}
-                    />
+                    /> : <><SlimeMiniIcon id={def.id} size={38} /><b aria-hidden="true">{def.icon}</b></>}
                     <em style={{ background: def.rarityColor }}>{def.rarityName}</em>
                   </div>
 
@@ -132,13 +157,19 @@ export function SlimeRosterPanel({ engine, onMutate }: MetaPanelProps) {
                       {isActive && <span className="slime-active-tag">出战中</span>}
                     </div>
                     <div className="slime-skill-line">
-                      专属技【{def.skillName}】：{def.skillDesc}
+                      {def.skillName} · {def.skillCooldown} 秒 · 攻击 ×{(def.skillMultiplier * (1 + (st.level - 1) * 0.08)).toFixed(1)}
+                      {SKILL_EFFECTS[def.id] && ' · ' + SKILL_EFFECTS[def.id]}
                     </div>
-                    <div className="slime-bonus-line">永久持有：攻击 +{ownedAtkPct}%</div>
+                    <div className="slime-bonus-line">持有攻击 +{ownedAtkPct}% {st.level >= 20 && ` · 突破 ${Math.min(5, Math.floor(st.level / 20))}/5`}</div>
                   </div>
 
                   <div className="slime-actions">
-                    {!st.unlocked ? (
+                    {!st.unlocked && !def.unlockGems ? (
+                      <span className="legion-source">
+                        {def.source}
+                        {(def.id === 'bat' || def.id === 'priest') && <><br />{engine.meta.fragments[def.id]}/{FRAGMENTS_REQUIRED}</>}
+                      </span>
+                    ) : !st.unlocked ? (
                       <button
                         type="button"
                         className="mini-action-btn secondary"
@@ -155,15 +186,26 @@ export function SlimeRosterPanel({ engine, onMutate }: MetaPanelProps) {
                         <button
                           type="button"
                           className="mini-action-btn primary"
-                          disabled={engine.meta.crystals < upgCost}
+                          disabled={st.level >= 200 || engine.meta.crystals < upgCost}
                           onClick={() => {
                             if (engine.upgradeSlime(def.id)) {
                               onMutate(`【${def.name}】升至 Lv.${engine.meta.slimes[def.id].level}！`);
                             }
                           }}
                         >
-                          升级 💎{upgCost}
+                          {st.level >= 200 ? '已满级' : `${breakthrough ? '突破' : '升级'} 💎${upgCost.toLocaleString('en', { notation: 'compact' })}`}
                         </button>
+                        {!isActive && engine.canAssist(0) && (
+                          <button type="button" className="mini-action-btn secondary"
+                            onClick={() => {
+                              const remove = slot === 0 || slot === 1;
+                              if (engine.setAssist(remove ? slot : selected, remove ? null : def.id)) {
+                                onMutate(remove ? '已撤下助战' : def.name + ' 已加入助战');
+                              }
+                            }}>
+                            {slot >= 0 ? '撤下 ' + (slot + 1) : '助战 ' + (selected + 1)}
+                          </button>
+                        )}
                         {!isActive && (
                           <button
                             type="button"
@@ -193,7 +235,14 @@ export function SlimeRosterPanel({ engine, onMutate }: MetaPanelProps) {
 }
 
 export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
-  const [subTab, setSubTab] = useState<'dungeons' | 'mine' | 'village'>('dungeons');
+  const [subTab, setSubTab] = useState<'dungeons' | 'mine' | 'village' | 'tower' | 'events'>('dungeons');
+  const es = engine.eventScheduler;
+  const day = es.getCurrentDayIndex();
+  const weekday = getUtc8Weekday(day);
+  const trialInfo = getDailyTrialInfo(weekday);
+  const towerRule = getTowerBossRule(es.towerFloor);
+  const weeklyEv = es.getActiveWeeklyEvent();
+  const biweeklyTheme = es.getActiveBiweeklyTheme();
 
   return (
     <div className="subpanel-wrap">
@@ -204,7 +253,7 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
             className={`subtab-pill ${subTab === 'dungeons' ? 'active' : ''}`}
             onClick={() => setSubTab('dungeons')}
           >
-            四大副本
+            六大副本
           </button>
           <button
             type="button"
@@ -233,6 +282,20 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
           >
             {!isFeatureUnlocked('relics', engine.maxStageReached) && <Lock size={11} style={{ marginRight: 3 }} />}
             战利品村落
+          </button>
+          <button
+            type="button"
+            className={`subtab-pill ${subTab === 'tower' ? 'active' : ''}`}
+            onClick={() => setSubTab('tower')}
+          >
+            魔塔试炼
+          </button>
+          <button
+            type="button"
+            className={`subtab-pill ${subTab === 'events' ? 'active' : ''}`}
+            onClick={() => setSubTab('events')}
+          >
+            周期活动
           </button>
         </div>
 
@@ -267,7 +330,11 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
               return (
                 <div key={d.id} className="dungeon-card">
                   <div className="dungeon-icon" style={{ background: d.accentColor }}>
-                    <img src={`/assets/icons/dungeon-${d.id}.png`} alt="" width={42} />
+                    {d.id === 'rune_secret' || d.id === 'pet_paradise' ? (
+                      <span style={{ fontSize: 22 }}>{d.icon}</span>
+                    ) : (
+                      <img src={`/assets/icons/dungeon-${d.id}.png`} alt="" width={42} />
+                    )}
                   </div>
 
                   <div className="dungeon-info">
@@ -319,6 +386,146 @@ export function DungeonPanel({ engine, onMutate }: MetaPanelProps) {
 
       {subTab === 'mine' && <MiningAndResearchPanel engine={engine} onMutate={onMutate} />}
       {subTab === 'village' && <VillagePanel engine={engine} onMutate={onMutate} />}
+      {subTab === 'tower' && (
+        <div className="panel-scroll">
+          <div className="bonus-summary-bar">
+            <span>🗼 当前层数 {es.towerFloor}/1000</span>
+            <span>🌟 神话碎片 {es.mythicShards}/10</span>
+          </div>
+          <div className="dungeon-card">
+            <div className="dungeon-info">
+              <div className="dungeon-head">
+                <span className="dungeon-name">无尽深渊魔塔 · 第 {es.towerFloor} 层</span>
+              </div>
+              <div className="dungeon-sub">
+                {towerRule.ruleName}：{towerRule.ruleDesc}（推荐主线第 {towerRule.recommendedStage} 关）
+              </div>
+            </div>
+            <button
+              type="button"
+              className="mini-action-btn primary"
+              onClick={() => onMutate(engine.challengeTowerFloor().msg)}
+            >
+              挑战
+            </button>
+          </div>
+          <div className="dungeon-card">
+            <div className="dungeon-info">
+              <div className="dungeon-head">
+                <span className="dungeon-name">每日轮换 · {trialInfo.name}</span>
+              </div>
+              <div className="dungeon-sub">
+                {trialInfo.bonusDesc}｜奖励：{trialInfo.rewardLabel}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="mini-action-btn primary"
+              disabled={es.trialClearedDay === day}
+              onClick={() => onMutate(engine.challengeDailyTrial().msg)}
+            >
+              {es.trialClearedDay === day ? '已通关' : '挑战'}
+            </button>
+          </div>
+        </div>
+      )}
+      {subTab === 'events' && (
+        <div className="panel-scroll">
+          <div className="bonus-summary-bar">
+            <span>🎲 骰子 {es.diceCount}</span>
+            <span>🪙 活动币 {es.eventTokens}</span>
+            <span>🏁 圈数 {es.monopolyLap}</span>
+          </div>
+          <div className="dungeon-card">
+            <div className="dungeon-info">
+              <div className="dungeon-head">
+                <span className="dungeon-name">【周活动】{weeklyEv.name}</span>
+                <span className="gacha-lv-badge">积分 {es.weeklyScore}</span>
+              </div>
+              <div className="dungeon-sub">{weeklyEv.desc}</div>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
+                {weeklyEv.milestones.map((ms, idx) => {
+                  const claimed = es.weeklyClaimed.includes(idx);
+                  const ready = !claimed && es.weeklyScore >= ms.target;
+                  return (
+                    <button
+                      key={ms.target}
+                      type="button"
+                      className={`mini-action-btn ${ready ? 'primary' : 'secondary'}`}
+                      disabled={!ready}
+                      onClick={() => onMutate(engine.claimWeeklyMilestone(idx).msg)}
+                    >
+                      {claimed ? `✓${ms.target}` : `${ms.target}档 💎${ms.gems}`}
+                    </button>
+                  );
+                })}
+                {weeklyEv.type === 'world_boss' && (
+                  <button
+                    type="button"
+                    className="mini-action-btn primary"
+                    disabled={es.worldBossAttemptsToday <= 0}
+                    onClick={() => onMutate(engine.challengeWorldBoss().msg)}
+                  >
+                    讨伐 ({es.worldBossAttemptsToday}/3)
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="dungeon-card">
+            <div className="dungeon-info">
+              <div className="dungeon-head">
+                <span className="dungeon-name">【14天主题】{biweeklyTheme.name}</span>
+              </div>
+              <div className="dungeon-sub">
+                当前格 #{es.monopolyPos}：{MONOPOLY_BOARD[es.monopolyPos]?.label}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="mini-action-btn primary"
+              disabled={es.diceCount <= 0}
+              onClick={() => onMutate(engine.rollMonopolyDice().msg)}
+            >
+              掷骰 ({es.diceCount})
+            </button>
+          </div>
+          <div className="dungeon-card">
+            <div className="dungeon-info">
+              <div className="dungeon-head">
+                <span className="dungeon-name">活动兑换商店</span>
+              </div>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                {EVENT_SHOP_CATALOG.map((it) => {
+                  const bought = es.eventShopBought[it.id] || 0;
+                  return (
+                    <button
+                      key={it.id}
+                      type="button"
+                      className="mini-action-btn secondary"
+                      disabled={bought >= it.limit || es.eventTokens < it.costTokens}
+                      onClick={() => onMutate(engine.buyEventShopItem(it.id).msg)}
+                    >
+                      {it.name} ({it.costTokens}币) [{bought}/{it.limit}]
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '4px 0' }}>
+            <button type="button" className="mini-action-btn secondary" onClick={() => onMutate(engine.debugSimulateNextDay())}>
+              调试:模拟次日
+            </button>
+            <button type="button" className="mini-action-btn secondary" onClick={() => onMutate(engine.debugSwitchNextWeek())}>
+              调试:切下一周
+            </button>
+            <button type="button" className="mini-action-btn secondary" onClick={() => onMutate(engine.debugSwitchNextBiweek())}>
+              调试:切下一主题
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -352,11 +559,21 @@ export function DungeonResultModal({
                 <Coins size={15} /> +{info.goldGained.format()} 金币
               </div>
             )}
+            {info.fragmentReward && <div className="reward-chip">{info.fragmentReward}</div>}
             {info.crystalsGained > 0 && (
               <div className="reward-chip">💎 +{info.crystalsGained} 史莱姆水晶</div>
             )}
             {info.forksGained > 0 && (
               <div className="reward-chip">🍴 +{info.forksGained} 遗物叉子</div>
+            )}
+            {(info.reforgeStonesGained ?? 0) > 0 && (
+              <div className="reward-chip">🔮 +{info.reforgeStonesGained} 装备重铸石</div>
+            )}
+            {(info.traitPointsGained ?? 0) > 0 && (
+              <div className="reward-chip">✨ +{info.traitPointsGained} 特性洗练点</div>
+            )}
+            {(info.companionTicketsGained ?? 0) > 0 && (
+              <div className="reward-chip">🐾 +{info.companionTicketsGained} 同伴召唤券</div>
             )}
           </div>
         )}

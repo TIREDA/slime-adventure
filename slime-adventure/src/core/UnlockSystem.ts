@@ -5,6 +5,7 @@ export type FeatureId =
   | 'relics'
   | 'advancedGrowth'
   | 'towerAndEvents'
+  | 'slimeAssist1'
   | 'slimeAssist2';
 
 export interface FeatureUnlockRule {
@@ -37,6 +38,13 @@ export const FEATURE_UNLOCK_RULES: Record<FeatureId, FeatureUnlockRule> = {
     requiredStage: 10,
     requiredLabel: '1-10',
     hint: '到达 1-10 解锁【日常副本】',
+  },
+  slimeAssist1: {
+    id: 'slimeAssist1',
+    name: '史莱姆助战位 1',
+    requiredStage: 11,
+    requiredLabel: '通关 1-10',
+    hint: '通关 1-10 解锁【史莱姆助战位 1】',
   },
   relics: {
     id: 'relics',

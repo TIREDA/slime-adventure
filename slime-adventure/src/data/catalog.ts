@@ -265,7 +265,17 @@ export interface CompanionItemDef {
 /**
  * 武器图鉴（首批扩容至 28 把：7 阶 × 4 大流派主题，100% 保留旧版 7 ID，总持有加成严格守恒 = 20.86）
  */
-export const WEAPON_CATALOG: EquipItemDef[] = [
+export function getCompanionEvolutionStage(level: number): {
+  stage: 1 | 2 | 3;
+  label: string;
+  damageMult: number;
+} {
+  if (level >= 80) return { stage: 3, label: '三阶·究极', damageMult: 1.45 };
+  if (level >= 30) return { stage: 2, label: '二阶·觉醒', damageMult: 1.2 };
+  return { stage: 1, label: '一阶·幼年', damageMult: 1.0 };
+}
+
+const BASE_WEAPONS: EquipItemDef[] = [
   // Common (baseOwnedBonus = 0.0075 * 4 = 0.03)
   { id: 'wp_wood', name: '木质短棒', category: 'weapon', rarity: 'common', setTheme: 'heavy', projectileTemplate: 'sword_wave', icon: '🪵', baseEquipBonus: 0.12, baseOwnedBonus: 0.0075, nextTierId: 'wp_copper' },
   { id: 'wp_wood_crit', name: '尖刺弹弓', category: 'weapon', rarity: 'common', setTheme: 'crit', projectileTemplate: 'poison_needle', icon: '🏹', baseEquipBonus: 0.12, baseOwnedBonus: 0.0075, nextTierId: 'wp_copper_crit' },
@@ -309,10 +319,36 @@ export const WEAPON_CATALOG: EquipItemDef[] = [
   { id: 'wp_exotic_skill', name: '创世射线仪', category: 'weapon', rarity: 'exotic', setTheme: 'skill', projectileTemplate: 'laser', icon: '🌠', baseEquipBonus: 55, baseOwnedBonus: 3.5 },
 ];
 
+const T2_EQUIP_SUFFIX: Record<EquipSetTheme, string> = {
+  heavy: '·重岳',
+  crit: '·破军',
+  speed: '·疾影',
+  skill: '·奥秘',
+};
+
+function expandEquipTier2(baseList: EquipItemDef[]): EquipItemDef[] {
+  const result: EquipItemDef[] = [];
+  for (const item of baseList) {
+    const halfOwned = item.baseOwnedBonus / 2;
+    result.push({ ...item, baseOwnedBonus: halfOwned });
+    result.push({
+      ...item,
+      id: `${item.id}_t2`,
+      name: `${item.name}${T2_EQUIP_SUFFIX[item.setTheme]}`,
+      baseEquipBonus: Number((item.baseEquipBonus * 1.12).toFixed(2)),
+      baseOwnedBonus: halfOwned,
+      nextTierId: item.nextTierId ? `${item.nextTierId}_t2` : undefined,
+    });
+  }
+  return result;
+}
+
+export const WEAPON_CATALOG: EquipItemDef[] = expandEquipTier2(BASE_WEAPONS);
+
 /**
- * 防具图鉴（首批扩容至 28 件：7 阶 × 4 大流派主题，100% 保留旧版 7 ID，总持有加成严格守恒 = 20.86）
+ * 防具图鉴（完整 56 件：7 阶 × 8 件，100% 保留旧版 ID，总持有加成严格守恒 = 20.86）
  */
-export const ARMOR_CATALOG: EquipItemDef[] = [
+const BASE_ARMORS: EquipItemDef[] = [
   // Common
   { id: 'ar_leaf', name: '树叶披风', category: 'armor', rarity: 'common', setTheme: 'heavy', icon: '🍃', baseEquipBonus: 0.12, baseOwnedBonus: 0.0075, nextTierId: 'ar_leather' },
   { id: 'ar_leaf_crit', name: '草编护腕', category: 'armor', rarity: 'common', setTheme: 'crit', icon: '🧤', baseEquipBonus: 0.12, baseOwnedBonus: 0.0075, nextTierId: 'ar_leather_crit' },
@@ -355,6 +391,8 @@ export const ARMOR_CATALOG: EquipItemDef[] = [
   { id: 'ar_exotic_speed', name: '光年流光甲', category: 'armor', rarity: 'exotic', setTheme: 'speed', icon: '💫', baseEquipBonus: 55, baseOwnedBonus: 3.5 },
   { id: 'ar_exotic_skill', name: '星界真理袍', category: 'armor', rarity: 'exotic', setTheme: 'skill', icon: '🌠', baseEquipBonus: 55, baseOwnedBonus: 3.5 },
 ];
+
+export const ARMOR_CATALOG: EquipItemDef[] = expandEquipTier2(BASE_ARMORS);
 
 export const ALL_EQUIPS: EquipItemDef[] = [...WEAPON_CATALOG, ...ARMOR_CATALOG];
 
@@ -745,6 +783,109 @@ export const SKILL_CATALOG: SkillItemDef[] = [
       desc: '砸落点残留焦土造成额外范围灼烧',
     },
   },
+  // === P3 补齐 18 个技能（每元素各 +3，共 36 个）===
+  {
+    id: 'shield_bash', name: '盾击震荡', rarity: 'uncommon', element: 'physical', icon: '🛡️',
+    desc: '冲锋挥盾重击前方敌人并造成眩晕', cooldown: 5.5, baseMultiplier: 1.75, baseOwnedAtkBonus: 0.025, accentColor: '#22c55e',
+    signatureTrait: { name: '震荡冲击', kind: 'stun', baseValue: 1.0, awake20Value: 1.5, awake50Value: 2.0, desc: '命中减速并震荡敌人' },
+    nextTierId: 'sonic_slash',
+  },
+  {
+    id: 'sonic_slash', name: '音速斩击', rarity: 'epic', element: 'physical', icon: '⚔️',
+    desc: '高速斩出穿透全场的音速刀波', cooldown: 6.4, baseMultiplier: 2.65, baseOwnedAtkBonus: 0.08, accentColor: '#16a34a',
+    signatureTrait: { name: '连环弹射', kind: 'bounce', baseValue: 0.4, awake20Value: 0.55, awake50Value: 0.75, desc: '命中后概率弹射至相邻目标' },
+    nextTierId: 'titan_cleave',
+  },
+  {
+    id: 'titan_cleave', name: '泰坦裂地斩', rarity: 'exotic', element: 'physical', icon: '🪓',
+    desc: '召唤泰坦虚影劈裂大地造成毁灭物理伤害', cooldown: 8.5, baseMultiplier: 4.3, baseOwnedAtkBonus: 0.25, accentColor: '#15803d',
+    signatureTrait: { name: '碎甲一击', kind: 'armor_break', baseValue: 0.28, awake20Value: 0.38, awake50Value: 0.5, desc: '大幅击碎目标护甲' },
+  },
+  {
+    id: 'blight_spore', name: '枯萎孢子', rarity: 'common', element: 'poison', icon: '🍄',
+    desc: '向敌群播撒枯萎孢子造成持续毒伤', cooldown: 5.2, baseMultiplier: 1.45, baseOwnedAtkBonus: 0.015, accentColor: '#84cc16',
+    signatureTrait: { name: '毒伤渗透', kind: 'armor_break', baseValue: 0.12, awake20Value: 0.18, awake50Value: 0.25, desc: '毒素降低敌人防御' },
+    nextTierId: 'acid_rain',
+  },
+  {
+    id: 'acid_rain', name: '腐蚀酸雨', rarity: 'rare', element: 'poison', icon: '🌧️',
+    desc: '降下绿色酸雨持续腐蚀全场目标', cooldown: 6.5, baseMultiplier: 2.2, baseOwnedAtkBonus: 0.05, accentColor: '#65a30d',
+    signatureTrait: { name: '酸蚀传染', kind: 'spread', baseValue: 0.45, awake20Value: 0.65, awake50Value: 0.9, desc: '击杀目标后传染至最高血量敌人' },
+    nextTierId: 'abyss_miasma',
+  },
+  {
+    id: 'abyss_miasma', name: '深渊瘴气', rarity: 'mythic', element: 'poison', icon: '☠️',
+    desc: '释放深渊毒雾湮灭范围内所有生灵', cooldown: 7.8, baseMultiplier: 3.6, baseOwnedAtkBonus: 0.18, accentColor: '#4d7c0f',
+    signatureTrait: { name: '剧毒汲取', kind: 'lifesteal', baseValue: 0.1, awake20Value: 0.15, awake50Value: 0.22, desc: '造成毒伤时按比例回复主角生命' },
+  },
+  {
+    id: 'spark_orb', name: '电弧法球', rarity: 'uncommon', element: 'thunder', icon: '⚡',
+    desc: '发射缓慢推进的高压电球电击沿途敌人', cooldown: 5.4, baseMultiplier: 1.85, baseOwnedAtkBonus: 0.025, accentColor: '#eab308',
+    signatureTrait: { name: '感电跳弹', kind: 'bounce', baseValue: 0.25, awake20Value: 0.35, awake50Value: 0.5, desc: '电弧跳跃递增伤害' },
+    nextTierId: 'plasma_nova',
+  },
+  {
+    id: 'plasma_nova', name: '等离子新星', rarity: 'epic', element: 'thunder', icon: '💥',
+    desc: '引爆高能等离子体冲击全场目标', cooldown: 6.6, baseMultiplier: 2.8, baseOwnedAtkBonus: 0.08, accentColor: '#ca8a04',
+    signatureTrait: { name: '过载回充', kind: 'cd_refund', baseValue: 0.35, awake20Value: 0.5, awake50Value: 0.7, desc: '每命中 1 名敌人返还冷却' },
+    nextTierId: 'sky_judgement',
+  },
+  {
+    id: 'sky_judgement', name: '苍穹神罚', rarity: 'exotic', element: 'thunder', icon: '🌩️',
+    desc: '降下神罚天雷毁灭战场一切阻碍', cooldown: 8.4, baseMultiplier: 4.5, baseOwnedAtkBonus: 0.25, accentColor: '#a16207',
+    signatureTrait: { name: '神罚破甲', kind: 'armor_break', baseValue: 0.3, awake20Value: 0.4, awake50Value: 0.52, desc: '天雷击碎目标护甲' },
+  },
+  {
+    id: 'frost_arrow', name: '寒冰箭雨', rarity: 'common', element: 'ice', icon: '🏹',
+    desc: '向空中齐射数支附带减速的冰箭', cooldown: 5.2, baseMultiplier: 1.5, baseOwnedAtkBonus: 0.015, accentColor: '#38bdf8',
+    signatureTrait: { name: '冻伤减速', kind: 'stun', baseValue: 1.5, awake20Value: 2.2, awake50Value: 3.0, desc: '延长目标冰冻减速时间' },
+    nextTierId: 'glacier_spike',
+  },
+  {
+    id: 'glacier_spike', name: '冰川突刺', rarity: 'epic', element: 'ice', icon: '🧊',
+    desc: '从地底刺出巨大冰锥击飞并冻结敌人', cooldown: 6.5, baseMultiplier: 2.75, baseOwnedAtkBonus: 0.08, accentColor: '#0284c7',
+    signatureTrait: { name: '碎冰溅射', kind: 'spread', baseValue: 0.5, awake20Value: 0.75, awake50Value: 1.0, desc: '击杀冻结怪引发二次冰屑溅射' },
+    nextTierId: 'eternal_winter',
+  },
+  {
+    id: 'eternal_winter', name: '永冬降临', rarity: 'exotic', element: 'ice', icon: '❄️',
+    desc: '召唤极北永冬暴风雪冰封整片战场', cooldown: 8.6, baseMultiplier: 4.4, baseOwnedAtkBonus: 0.25, accentColor: '#0369a1',
+    signatureTrait: { name: '极寒凝滞', kind: 'stun', baseValue: 3.2, awake20Value: 4.0, awake50Value: 5.0, desc: '超长时间冰封减速敌方全员' },
+  },
+  {
+    id: 'rune_missile', name: '符文飞弹', rarity: 'uncommon', element: 'arcane', icon: '✨',
+    desc: '发射追踪符文能量弹精确打击敌阵', cooldown: 5.0, baseMultiplier: 1.8, baseOwnedAtkBonus: 0.025, accentColor: '#a855f7',
+    signatureTrait: { name: '奥术回流', kind: 'cd_refund', baseValue: 0.3, awake20Value: 0.45, awake50Value: 0.6, desc: '命中后返还技能冷却' },
+    nextTierId: 'void_rift',
+  },
+  {
+    id: 'void_rift', name: '虚空裂隙', rarity: 'legendary', element: 'arcane', icon: '🌀',
+    desc: '撕裂空间产生引力漩涡吞噬敌人', cooldown: 7.2, baseMultiplier: 3.2, baseOwnedAtkBonus: 0.14, accentColor: '#9333ea',
+    signatureTrait: { name: '镜像共鸣', kind: 'double_cast', baseValue: 0.65, awake20Value: 0.85, awake50Value: 1.1, desc: '额外复刻一次虚空冲击' },
+    nextTierId: 'starlight_singularity',
+  },
+  {
+    id: 'starlight_singularity', name: '星界奇点', rarity: 'mythic', element: 'arcane', icon: '🌌',
+    desc: '凝聚星辰奇点坍缩爆发出无尽奥术能', cooldown: 8.0, baseMultiplier: 3.9, baseOwnedAtkBonus: 0.18, accentColor: '#7e22ce',
+    signatureTrait: { name: '魔力汲取', kind: 'lifesteal', baseValue: 0.12, awake20Value: 0.18, awake50Value: 0.25, desc: '技能爆发同时回复主角生命' },
+  },
+  {
+    id: 'ember_spark', name: '火星溅射', rarity: 'common', element: 'fire', icon: '🔥',
+    desc: '喷射炽热火星灼烧前方所有怪物', cooldown: 5.0, baseMultiplier: 1.55, baseOwnedAtkBonus: 0.015, accentColor: '#f97316',
+    signatureTrait: { name: '余烬燃烧', kind: 'burn_zone', baseValue: 0.25, awake20Value: 0.4, awake50Value: 0.6, desc: '附加持续火焰灼烧伤害' },
+    nextTierId: 'flame_pillar',
+  },
+  {
+    id: 'flame_pillar', name: '烈焰火柱', rarity: 'rare', element: 'fire', icon: '🌋',
+    desc: '从敌阵脚下喷涌出冲天烈焰火柱', cooldown: 6.2, baseMultiplier: 2.35, baseOwnedAtkBonus: 0.05, accentColor: '#ea580c',
+    signatureTrait: { name: '爆燃冲击', kind: 'burn_zone', baseValue: 0.35, awake20Value: 0.5, awake50Value: 0.75, desc: '灼烧区引发额外伤害' },
+    nextTierId: 'solar_flare',
+  },
+  {
+    id: 'solar_flare', name: '恒星耀斑', rarity: 'exotic', element: 'fire', icon: '☀️',
+    desc: '模拟恒星核心爆发将战场化为炽热焦土', cooldown: 8.5, baseMultiplier: 4.6, baseOwnedAtkBonus: 0.25, accentColor: '#c2410c',
+    signatureTrait: { name: '太阳黑子', kind: 'burn_zone', baseValue: 0.6, awake20Value: 0.85, awake50Value: 1.15, desc: '极高额焦土额外伤害' },
+  },
 ];
 
 /**
@@ -1013,6 +1154,25 @@ export const COMPANION_CATALOG: CompanionItemDef[] = [
     projectileColor: 0xf43f5e,
     bodyColor: 0xec4899,
   },
+  // === P3 补齐 18 只同伴（每种族各 +3，共 36 只）===
+  { id: 'sparrow', name: '疾风麻雀', rarity: 'uncommon', race: 'bird', personality: 'hothead', icon: '🐦', attackInterval: 1.1, baseDamageMult: 0.42, baseOwnedAtkBonus: 0.025, projectileColor: 0x38bdf8, bodyColor: 0x7dd3fc, nextTierId: 'falcon' },
+  { id: 'falcon', name: '苍穹猎隼', rarity: 'rare', race: 'bird', personality: 'spotlight', icon: '🦅', attackInterval: 1.0, baseDamageMult: 0.58, baseOwnedAtkBonus: 0.05, projectileColor: 0x0ea5e9, bodyColor: 0x38bdf8, nextTierId: 'griffin' },
+  { id: 'griffin', name: '黄金狮鹫', rarity: 'legendary', race: 'bird', personality: 'copycat', icon: '🦁', attackInterval: 0.95, baseDamageMult: 1.05, baseOwnedAtkBonus: 0.22, projectileColor: 0xf59e0b, bodyColor: 0xfbbf24 },
+  { id: 'gecko', name: '暗影壁虎', rarity: 'common', race: 'reptile', personality: 'miser', icon: '🦎', attackInterval: 1.4, baseDamageMult: 0.32, baseOwnedAtkBonus: 0.012, projectileColor: 0xa3e635, bodyColor: 0x84cc16, nextTierId: 'cobra' },
+  { id: 'cobra', name: '剧毒眼镜蛇', rarity: 'rare', race: 'reptile', personality: 'hothead', icon: '🐍', attackInterval: 1.2, baseDamageMult: 0.56, baseOwnedAtkBonus: 0.05, projectileColor: 0x22c55e, bodyColor: 0x16a34a, nextTierId: 'basilisk' },
+  { id: 'basilisk', name: '深渊蛇怪', rarity: 'mythic', race: 'reptile', personality: 'spotlight', icon: '🐊', attackInterval: 1.05, baseDamageMult: 1.4, baseOwnedAtkBonus: 0.48, projectileColor: 0x10b981, bodyColor: 0x059669 },
+  { id: 'tadpole', name: '泡泡蝌蚪', rarity: 'common', race: 'amphibian', personality: 'copycat', icon: '🫧', attackInterval: 1.3, baseDamageMult: 0.3, baseOwnedAtkBonus: 0.012, projectileColor: 0x60a5fa, bodyColor: 0x93c5fd, nextTierId: 'axolotl' },
+  { id: 'axolotl', name: '六角蝾螈', rarity: 'epic', race: 'amphibian', personality: 'miser', icon: '🩷', attackInterval: 1.15, baseDamageMult: 0.72, baseOwnedAtkBonus: 0.12, projectileColor: 0xf472b6, bodyColor: 0xf9a8d4, nextTierId: 'kraken_jr' },
+  { id: 'kraken_jr', name: '深海幼蛸', rarity: 'exotic', race: 'amphibian', personality: 'spotlight', icon: '🐙', attackInterval: 0.92, baseDamageMult: 1.75, baseOwnedAtkBonus: 0.75, projectileColor: 0x2563eb, bodyColor: 0x3b82f6 },
+  { id: 'fox_cub', name: '灵火幼狐', rarity: 'uncommon', race: 'beast', personality: 'copycat', icon: '🦊', attackInterval: 1.18, baseDamageMult: 0.44, baseOwnedAtkBonus: 0.025, projectileColor: 0xfb923c, bodyColor: 0xfdba74, nextTierId: 'white_tiger' },
+  { id: 'white_tiger', name: '啸风白虎', rarity: 'legendary', race: 'beast', personality: 'hothead', icon: '🐯', attackInterval: 0.98, baseDamageMult: 1.12, baseOwnedAtkBonus: 0.24, projectileColor: 0xfef08a, bodyColor: 0xfde047, nextTierId: 'celestial_wolf' },
+  { id: 'celestial_wolf', name: '天狼星兽', rarity: 'mythic', race: 'beast', personality: 'spotlight', icon: '🐺', attackInterval: 0.92, baseDamageMult: 1.45, baseOwnedAtkBonus: 0.5, projectileColor: 0x818cf8, bodyColor: 0x6366f1 },
+  { id: 'whelp', name: '火苗幼龙', rarity: 'common', race: 'dragon', personality: 'hothead', icon: '🐲', attackInterval: 1.25, baseDamageMult: 0.35, baseOwnedAtkBonus: 0.015, projectileColor: 0xf97316, bodyColor: 0xfb923c, nextTierId: 'frost_wyrm' },
+  { id: 'frost_wyrm', name: '霜翼亚龙', rarity: 'rare', race: 'dragon', personality: 'copycat', icon: '🐉', attackInterval: 1.12, baseDamageMult: 0.62, baseOwnedAtkBonus: 0.055, projectileColor: 0x38bdf8, bodyColor: 0x7dd3fc, nextTierId: 'emerald_dragon' },
+  { id: 'emerald_dragon', name: '翡翠古龙', rarity: 'epic', race: 'dragon', personality: 'miser', icon: '🦖', attackInterval: 1.05, baseDamageMult: 0.8, baseOwnedAtkBonus: 0.14, projectileColor: 0x34d399, bodyColor: 0x10b981 },
+  { id: 'wisp', name: '微光小精灵', rarity: 'uncommon', race: 'spirit', personality: 'miser', icon: '🧚', attackInterval: 1.2, baseDamageMult: 0.42, baseOwnedAtkBonus: 0.025, projectileColor: 0xc084fc, bodyColor: 0xd8b4fe, nextTierId: 'moon_fairy' },
+  { id: 'moon_fairy', name: '月影仙灵', rarity: 'rare', race: 'spirit', personality: 'spotlight', icon: '🌙', attackInterval: 1.1, baseDamageMult: 0.6, baseOwnedAtkBonus: 0.05, projectileColor: 0xa855f7, bodyColor: 0xc084fc, nextTierId: 'astral_mage' },
+  { id: 'astral_mage', name: '星界幻灵', rarity: 'legendary', race: 'spirit', personality: 'copycat', icon: '🔮', attackInterval: 0.96, baseDamageMult: 1.1, baseOwnedAtkBonus: 0.24, projectileColor: 0xe879f9, bodyColor: 0xf0abfc },
 ];
 
 export const MAX_SKILL_SLOTS = 6;

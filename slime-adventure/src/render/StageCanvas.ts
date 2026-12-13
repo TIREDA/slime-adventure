@@ -555,8 +555,19 @@ export class StageRenderer {
       this.engine.events.on('skillCast', ({ skillId, targets }) => {
         this.triggerSkillVfx(skillId, targets);
       }),
-      this.engine.events.on('slimeUltimate', ({ slimeId, skillName, color, targets }) => {
-        this.spawnDamageText(HERO_X, VISUAL_GROUND_Y - 122, `✦ ${skillName}`, true);
+      this.engine.events.on('slimeUltimate', ({ slimeId, skillName, color, targets, assistSlot }) => {
+        if (assistSlot !== undefined) {
+          const sprite = this.pools.acquireParticleSprite(this.slimeTex);
+          sprite.tint = color;
+          sprite.anchor.set(0.5);
+          sprite.position.set(HERO_X + (assistSlot ? 40 : -40), VISUAL_GROUND_Y - 26);
+          const scale = 32 / this.slimeTex.height;
+          sprite.scale.set(scale);
+          this.vfxLayer.addChild(sprite);
+          this.particles.push({ sprite, vx: 0, vy: -46, gravity: 85, vRot: 0,
+            life: 0, maxLife: 0.9, baseScale: scale, growTo: scale * 1.15 });
+        }
+        this.spawnDamageText(HERO_X, VISUAL_GROUND_Y - (assistSlot === undefined ? 122 : 78 + assistSlot * 22), `${assistSlot === undefined ? "✦" : "助战"} ${skillName}`, true);
         this.triggerScreenFlash(color, 0.45);
         this.cameraZoom = Math.max(this.cameraZoom, 1.04);
         this.spawnShockwave(HERO_X, VISUAL_GROUND_Y - 30, color, 110);

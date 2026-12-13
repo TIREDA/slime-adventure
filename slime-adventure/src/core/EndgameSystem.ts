@@ -1,9 +1,17 @@
 export type RelicSlotId = 'coin' | 'mask' | 'necklace' | 'feather' | 'book' | 'statue' | 'chalice';
+export type RelicBaseGrade = 'rare' | 'epic' | 'legendary';
+export type RelicGrade = RelicBaseGrade | 'mythic';
+
+export interface RelicSecondaryEffect {
+  type: 'atk' | 'skillCdr' | 'regen' | 'compAspd' | 'ultDmg';
+  val: number;
+}
 
 export interface RelicDef {
   id: string;
   slot: RelicSlotId;
   slotName: string;
+  grade: RelicBaseGrade;
   name: string;
   icon: string;
   desc: string;
@@ -11,6 +19,36 @@ export interface RelicDef {
   baseOwnedAtk: number;
   effectType: 'atk' | 'gold' | 'skillDmg' | 'critDmg' | 'aspd' | 'hp' | 'compDmg' | 'bossDmg' | 'critRate';
   baseEffectVal: number;
+  secondaryEffect?: RelicSecondaryEffect;
+}
+
+export const RELIC_GRADE_META: Record<RelicGrade, { label: string; color: string }> = {
+  rare: { label: '稀有', color: '#0ea5e9' },
+  epic: { label: '史诗', color: '#a855f7' },
+  legendary: { label: '传说', color: '#f59e0b' },
+  mythic: { label: '神话红', color: '#f43f5e' },
+};
+
+const RELIC_GRADE_ORDER: RelicGrade[] = ['rare', 'epic', 'legendary', 'mythic'];
+
+export function getRelicEvolutionMeta(def: RelicDef, level: number): {
+  grade: RelicGrade;
+  label: string;
+  color: string;
+  ownedMult: number;
+  tier: number;
+} {
+  const baseIdx = RELIC_GRADE_ORDER.indexOf(def.grade);
+  const tier = level >= 100 ? 3 : level >= 50 ? 2 : level >= 20 ? 1 : 0;
+  const grade: RelicGrade = level >= 100 ? 'mythic' : RELIC_GRADE_ORDER[Math.min(3, baseIdx + tier)];
+  const ownedMult = tier === 0 ? 1 : tier === 1 ? 1.25 : tier === 2 ? 1.6 : 2.2;
+  return {
+    grade,
+    label: RELIC_GRADE_META[grade].label,
+    color: RELIC_GRADE_META[grade].color,
+    ownedMult,
+    tier,
+  };
 }
 
 export const RELIC_SLOTS: Array<{ id: RelicSlotId; name: string }> = [
@@ -24,20 +62,34 @@ export const RELIC_SLOTS: Array<{ id: RelicSlotId; name: string }> = [
 ];
 
 export const RELIC_CATALOG: RelicDef[] = [
-  { id: 'rel_coin_atk', slot: 'coin', slotName: '硬币', name: '古代金币', icon: '🪙', desc: '攻击力大幅提升', unlockForks: 15, baseOwnedAtk: 0.12, effectType: 'atk', baseEffectVal: 0.45 },
-  { id: 'rel_coin_gold', slot: 'coin', slotName: '硬币', name: '黄金软垫', icon: '🧈', desc: '金币掉落大幅提升', unlockForks: 20, baseOwnedAtk: 0.12, effectType: 'gold', baseEffectVal: 0.65 },
-  { id: 'rel_mask_skill', slot: 'mask', slotName: '面具', name: '史莱姆面具', icon: '🎭', desc: '主动技能伤害提升', unlockForks: 25, baseOwnedAtk: 0.18, effectType: 'skillDmg', baseEffectVal: 0.55 },
-  { id: 'rel_mask_crit', slot: 'mask', slotName: '面具', name: '狂战面具', icon: '👹', desc: '暴击伤害大幅提升', unlockForks: 30, baseOwnedAtk: 0.2, effectType: 'critDmg', baseEffectVal: 0.7 },
-  { id: 'rel_neck_aspd', slot: 'necklace', slotName: '项链', name: '红宝石项链', icon: '📿', desc: '攻击速度显著提升', unlockForks: 35, baseOwnedAtk: 0.24, effectType: 'aspd', baseEffectVal: 0.25 },
-  { id: 'rel_neck_hp', slot: 'necklace', slotName: '项链', name: '翡翠护符', icon: '🟢', desc: '最大生命大幅提升', unlockForks: 35, baseOwnedAtk: 0.24, effectType: 'hp', baseEffectVal: 0.8 },
-  { id: 'rel_feath_comp', slot: 'feather', slotName: '羽毛', name: '天使之羽', icon: '🪶', desc: '全部同伴伤害提升', unlockForks: 45, baseOwnedAtk: 0.32, effectType: 'compDmg', baseEffectVal: 0.65 },
-  { id: 'rel_feath_crit', slot: 'feather', slotName: '羽毛', name: '疾风圣羽', icon: '🌪️', desc: '暴击率额外提升', unlockForks: 50, baseOwnedAtk: 0.32, effectType: 'critRate', baseEffectVal: 0.15 },
-  { id: 'rel_book_boss', slot: 'book', slotName: '魔典', name: '禁忌魔典', icon: '📕', desc: '对 Boss 伤害提升', unlockForks: 60, baseOwnedAtk: 0.45, effectType: 'bossDmg', baseEffectVal: 0.7 },
-  { id: 'rel_book_atk', slot: 'book', slotName: '魔典', name: '学者笔记', icon: '📘', desc: '全局攻击力提升', unlockForks: 60, baseOwnedAtk: 0.45, effectType: 'atk', baseEffectVal: 0.65 },
-  { id: 'rel_stat_comp', slot: 'statue', slotName: '雕像', name: '小鸡雕像', icon: '🗿', desc: '同伴伤害巨幅提升', unlockForks: 80, baseOwnedAtk: 0.65, effectType: 'compDmg', baseEffectVal: 0.9 },
-  { id: 'rel_stat_skill', slot: 'statue', slotName: '雕像', name: '巨龙雕像', icon: '🐲', desc: '技能威力巨幅提升', unlockForks: 80, baseOwnedAtk: 0.65, effectType: 'skillDmg', baseEffectVal: 0.9 },
-  { id: 'rel_chal_atk', slot: 'chalice', slotName: '圣杯', name: '烈焰圣杯', icon: '🏆', desc: '终极攻击力倍增', unlockForks: 110, baseOwnedAtk: 1.0, effectType: 'atk', baseEffectVal: 1.2 },
-  { id: 'rel_chal_gold', slot: 'chalice', slotName: '圣杯', name: '创世圣杯', icon: '👑', desc: '终极金币产出倍增', unlockForks: 110, baseOwnedAtk: 1.0, effectType: 'gold', baseEffectVal: 1.2 },
+  // 1. 硬币槽
+  { id: 'rel_coin_atk', slot: 'coin', slotName: '硬币', grade: 'rare', name: '古代金币', icon: '🪙', desc: '攻击力大幅提升', unlockForks: 15, baseOwnedAtk: 0.12, effectType: 'atk', baseEffectVal: 0.45 },
+  { id: 'rel_coin_gold', slot: 'coin', slotName: '硬币', grade: 'epic', name: '黄金软垫', icon: '🧈', desc: '金币掉落大幅提升', unlockForks: 20, baseOwnedAtk: 0.14, effectType: 'gold', baseEffectVal: 0.65 },
+  { id: 'rel_coin_dice', slot: 'coin', slotName: '硬币', grade: 'legendary', name: '幸运骰子', icon: '🎲', desc: '暴击率与攻击力双重提升', unlockForks: 45, baseOwnedAtk: 0.24, effectType: 'critRate', baseEffectVal: 0.12, secondaryEffect: { type: 'atk', val: 0.55 } },
+  // 2. 面具槽
+  { id: 'rel_mask_skill', slot: 'mask', slotName: '面具', grade: 'rare', name: '史莱姆面具', icon: '🎭', desc: '主动技能伤害提升', unlockForks: 25, baseOwnedAtk: 0.18, effectType: 'skillDmg', baseEffectVal: 0.55 },
+  { id: 'rel_mask_crit', slot: 'mask', slotName: '面具', grade: 'epic', name: '狂战面具', icon: '👹', desc: '暴击伤害大幅提升', unlockForks: 30, baseOwnedAtk: 0.2, effectType: 'critDmg', baseEffectVal: 0.7 },
+  { id: 'rel_mask_phantom', slot: 'mask', slotName: '面具', grade: 'legendary', name: '幻影假面', icon: '🥷', desc: '技能伤大幅提升并缩短技能冷却', unlockForks: 55, baseOwnedAtk: 0.35, effectType: 'skillDmg', baseEffectVal: 0.85, secondaryEffect: { type: 'skillCdr', val: 0.08 } },
+  // 3. 项链槽
+  { id: 'rel_neck_hp', slot: 'necklace', slotName: '项链', grade: 'rare', name: '翡翠护符', icon: '🟢', desc: '最大生命大幅提升', unlockForks: 35, baseOwnedAtk: 0.24, effectType: 'hp', baseEffectVal: 0.8 },
+  { id: 'rel_neck_aspd', slot: 'necklace', slotName: '项链', grade: 'epic', name: '红宝石项链', icon: '📿', desc: '攻击速度显著提升', unlockForks: 35, baseOwnedAtk: 0.24, effectType: 'aspd', baseEffectVal: 0.25 },
+  { id: 'rel_neck_blood', slot: 'necklace', slotName: '项链', grade: 'legendary', name: '鲜血吊坠', icon: '🩸', desc: '生命上限提升并强化续航回血', unlockForks: 60, baseOwnedAtk: 0.4, effectType: 'hp', baseEffectVal: 1.1, secondaryEffect: { type: 'regen', val: 0.015 } },
+  // 4. 羽毛槽
+  { id: 'rel_feath_comp', slot: 'feather', slotName: '羽毛', grade: 'rare', name: '天使之羽', icon: '🪶', desc: '全部同伴伤害提升', unlockForks: 45, baseOwnedAtk: 0.32, effectType: 'compDmg', baseEffectVal: 0.65 },
+  { id: 'rel_feath_crit', slot: 'feather', slotName: '羽毛', grade: 'epic', name: '疾风圣羽', icon: '🌪️', desc: '暴击率额外提升', unlockForks: 50, baseOwnedAtk: 0.32, effectType: 'critRate', baseEffectVal: 0.15 },
+  { id: 'rel_feath_thunder', slot: 'feather', slotName: '羽毛', grade: 'legendary', name: '雷鸟尾羽', icon: '⚡', desc: '同伴伤害与同伴攻速双增幅', unlockForks: 75, baseOwnedAtk: 0.5, effectType: 'compDmg', baseEffectVal: 0.95, secondaryEffect: { type: 'compAspd', val: 0.15 } },
+  // 5. 魔典槽
+  { id: 'rel_book_atk', slot: 'book', slotName: '魔典', grade: 'rare', name: '学者笔记', icon: '📘', desc: '全局攻击力提升', unlockForks: 60, baseOwnedAtk: 0.45, effectType: 'atk', baseEffectVal: 0.65 },
+  { id: 'rel_book_boss', slot: 'book', slotName: '魔典', grade: 'epic', name: '禁忌魔典', icon: '📕', desc: '对 Boss 伤害提升', unlockForks: 60, baseOwnedAtk: 0.45, effectType: 'bossDmg', baseEffectVal: 0.7 },
+  { id: 'rel_book_element', slot: 'book', slotName: '魔典', grade: 'legendary', name: '元素法典', icon: '📗', desc: '全元素主动技能威力暴增', unlockForks: 90, baseOwnedAtk: 0.65, effectType: 'skillDmg', baseEffectVal: 1.0 },
+  // 6. 雕像槽
+  { id: 'rel_stat_comp', slot: 'statue', slotName: '雕像', grade: 'rare', name: '小鸡雕像', icon: '🗿', desc: '同伴伤害巨幅提升', unlockForks: 80, baseOwnedAtk: 0.65, effectType: 'compDmg', baseEffectVal: 0.9 },
+  { id: 'rel_stat_skill', slot: 'statue', slotName: '雕像', grade: 'epic', name: '巨龙雕像', icon: '🐲', desc: '技能威力巨幅提升', unlockForks: 80, baseOwnedAtk: 0.65, effectType: 'skillDmg', baseEffectVal: 0.9 },
+  { id: 'rel_stat_slime', slot: 'statue', slotName: '雕像', grade: 'legendary', name: '史莱姆神像', icon: '👑', desc: '史莱姆大招威力与攻击大幅提升', unlockForks: 110, baseOwnedAtk: 0.9, effectType: 'atk', baseEffectVal: 1.0, secondaryEffect: { type: 'ultDmg', val: 0.45 } },
+  // 7. 圣杯槽
+  { id: 'rel_chal_atk', slot: 'chalice', slotName: '圣杯', grade: 'rare', name: '烈焰圣杯', icon: '🏆', desc: '终极攻击力倍增', unlockForks: 110, baseOwnedAtk: 1.0, effectType: 'atk', baseEffectVal: 1.2 },
+  { id: 'rel_chal_gold', slot: 'chalice', slotName: '圣杯', grade: 'epic', name: '创世圣杯', icon: '🥂', desc: '终极金币产出倍增', unlockForks: 110, baseOwnedAtk: 1.0, effectType: 'gold', baseEffectVal: 1.2 },
+  { id: 'rel_chal_judge', slot: 'chalice', slotName: '圣杯', grade: 'legendary', name: '裁决圣杯', icon: '⚖️', desc: '对 Boss 终极裁决增伤', unlockForks: 140, baseOwnedAtk: 1.35, effectType: 'bossDmg', baseEffectVal: 1.3 },
 ];
 
 export type TraitGrade = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS';
@@ -218,6 +270,10 @@ export interface EndgameMultipliers {
   compDmgMult: number;
   bossDmgMult: number;
   dmgReduceAdd: number;
+  skillCdrAdd: number;
+  compAspdAdd: number;
+  ultDmgAdd: number;
+  hpRegenAdd: number;
 }
 
 export interface EndgameSaveData {
@@ -655,12 +711,17 @@ export class EndgameSystem {
     let compDmgAdd = 0;
     let bossDmgAdd = 0;
     let dmgReduceAdd = 0;
+    let skillCdrAdd = 0;
+    let compAspdAdd = 0;
+    let ultDmgAdd = 0;
+    let hpRegenAdd = 0;
 
-    // 1. 遗物（持有 + 装备）
+    // 1. 遗物（持有 + 进化倍率 + 装备）
     for (const def of RELIC_CATALOG) {
       const lv = this.relicLevels[def.id] || 0;
       if (lv <= 0) continue;
-      atkAdd += def.baseOwnedAtk * (1 + (lv - 1) * 0.25);
+      const evo = getRelicEvolutionMeta(def, lv);
+      atkAdd += def.baseOwnedAtk * (1 + (lv - 1) * 0.25) * evo.ownedMult;
 
       if (this.equippedRelics[def.slot] === def.id) {
         const val = def.baseEffectVal * (1 + (lv - 1) * 0.2);
@@ -673,6 +734,15 @@ export class EndgameSystem {
         else if (def.effectType === 'skillDmg') skillDmgAdd += val;
         else if (def.effectType === 'compDmg') compDmgAdd += val;
         else if (def.effectType === 'bossDmg') bossDmgAdd += val;
+
+        if (def.secondaryEffect) {
+          const secVal = def.secondaryEffect.val * (1 + Math.min(2.0, (lv - 1) * 0.05));
+          if (def.secondaryEffect.type === 'atk') atkAdd += secVal;
+          else if (def.secondaryEffect.type === 'skillCdr') skillCdrAdd += Math.min(0.2, secVal);
+          else if (def.secondaryEffect.type === 'regen') hpRegenAdd += secVal;
+          else if (def.secondaryEffect.type === 'compAspd') compAspdAdd += secVal;
+          else if (def.secondaryEffect.type === 'ultDmg') ultDmgAdd += secVal;
+        }
       }
     }
 
@@ -727,6 +797,10 @@ export class EndgameSystem {
       compDmgMult: 1 + compDmgAdd,
       bossDmgMult: 1 + bossDmgAdd,
       dmgReduceAdd,
+      skillCdrAdd,
+      compAspdAdd,
+      ultDmgAdd,
+      hpRegenAdd,
     };
     return this.cachedMultipliers;
   }

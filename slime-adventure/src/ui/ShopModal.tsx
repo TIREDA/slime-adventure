@@ -162,6 +162,7 @@ export function ShopModal({ engine, maxStageReached, onMutate, onClose }: ShopMo
                 >
                   <strong>
                     {m.stageLabel} {reached ? '✓' : '(未达)'}
+                    {m.premiumRewards.some(r => r.type === 'slime' && r.slimeId === 'mech') && <small> · 进阶送机甲</small>}
                   </strong>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button

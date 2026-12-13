@@ -1,6 +1,6 @@
 import type { SkillId } from '../data/catalog';
 import type { BlessingId, DungeonId } from '../data/dungeons';
-import type { SlimeId } from '../data/slimes';
+import { SLIME_CATALOG, type SlimeId } from '../data/slimes';
 
 export function SkillBadgeIcon({ id, size = 24 }: { id: SkillId; size?: number }) {
   switch (id) {
@@ -88,14 +88,15 @@ export function SkillBadgeIcon({ id, size = 24 }: { id: SkillId; size?: number }
 }
 
 export function SlimeMiniIcon({ id, size = 30 }: { id: SlimeId; size?: number }) {
-  const palette: Record<SlimeId, { main: string; hi: string; rim: string }> = {
+  const palette: Partial<Record<SlimeId, { main: string; hi: string; rim: string }>> = {
     emerald: { main: '#4ade80', hi: '#bbf7d0', rim: '#14532d' },
     flame: { main: '#fb923c', hi: '#fed7aa', rim: '#7c2d12' },
     frost: { main: '#38bdf8', hi: '#e0f2fe', rim: '#0c4a6e' },
     thunder: { main: '#facc15', hi: '#fef9c3', rim: '#713f12' },
     shadow: { main: '#c084fc', hi: '#f3e8ff', rim: '#3b0764' },
   };
-  const p = palette[id];
+  const def = SLIME_CATALOG.find(s => s.id === id)!;
+  const p = palette[id] ?? { main: '#' + def.auraColor.toString(16).padStart(6, '0'), hi: '#fff', rim: '#533943' };
   return (
     <svg width={size} height={size} viewBox="0 0 36 36" fill="none">
       <path

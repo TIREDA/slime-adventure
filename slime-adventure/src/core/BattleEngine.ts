@@ -44,12 +44,20 @@ import {
   SKILL_CATALOG,
   SkillId,
   WEAPON_CATALOG,
+  getCompanionEvolutionStage,
 } from '../data/catalog';
 import { BlessingId, DUNGEON_CATALOG, DungeonId } from '../data/dungeons';
-import { SLIME_CATALOG, SlimeId } from '../data/slimes';
+import { FRAGMENTS_REQUIRED, MECH_PASS_STAGE, ASSIST_INTERVAL, ASSIST_POWER, SLIME_CATALOG, SlimeId, SlimeDef } from '../data/slimes';
 import { MockPaymentAdapter, PaymentAdapter, PaymentResult, ShopSystem } from './ShopSystem';
 import { SummonSystem } from './SummonSystem';
-import { FeatureUnlockRule, getNewlyUnlockedFeatures } from './UnlockSystem';
+import {
+  EVENT_SHOP_CATALOG,
+  EventScheduler,
+  getDailyTrialInfo,
+  getTowerBossRule,
+  getUtc8Weekday,
+} from './EventScheduler';
+import { isFeatureUnlocked, FeatureUnlockRule, getNewlyUnlockedFeatures } from './UnlockSystem';
 import { ShopReward } from '../data/shop';
 import { BOSS_TIME_LIMIT_SEC, WAVES_PER_STAGE, getMonsterStats, getStageMeta } from '../data/stages';
 
@@ -125,8 +133,12 @@ export interface MonsterEntity {
   hitFlashTimer: number;
   knockbackOffset: number;
   slowTimer: number;
+  poison?: { remaining: number; timer: number; damage: BigNumber };
+  burnTimer?: number;
+  shockTimer?: number;
   armorBreakTimer?: number;
   armorBreakBonus?: number;
+  executedByChalice?: boolean;
   isMoving: boolean;
   alive: boolean;
 }
@@ -150,8 +162,12 @@ export interface DungeonResultModalInfo {
   victory: boolean;
   gemsGained: number;
   goldGained: BigNumber;
+  fragmentReward?: string;
   crystalsGained: number;
   forksGained: number;
+  reforgeStonesGained?: number;
+  traitPointsGained?: number;
+  companionTicketsGained?: number;
   bonusPulls: GachaPullResult[];
 }
 
@@ -194,13 +210,21 @@ export interface BattleEvents {
     targets: Array<{ id: number; x: number; y: number }>;
   };
   slimeUltimate: {
+    assistSlot?: number;
     slimeId: SlimeId;
     skillName: string;
     color: number;
     targets: Array<{ id: number; x: number; y: number }>;
   };
   relicProc: {
-    kind: 'coin_volley' | 'companion_lightning' | 'skill_echo';
+    kind:
+      | 'coin_volley'
+      | 'companion_lightning'
+      | 'skill_echo'
+      | 'counter_wave'
+      | 'element_resonance'
+      | 'legion_ult'
+      | 'boss_execute';
     label: string;
     targets: Array<{ id: number; x: number; y: number }>;
   };
@@ -286,6 +310,7 @@ export class BattleEngine {
   public readonly endgame: EndgameSystem;
   public readonly shop: ShopSystem;
   public readonly summon: SummonSystem;
+  public readonly eventScheduler: EventScheduler;
 
   public stageIndex = 1;
   public maxStageReached = 1;
@@ -328,6 +353,7 @@ export class BattleEngine {
   private nextEntityId = 1;
   private marchTimer = MARCH_DURATION_SEC;
   private heroAttackTimer = 0;
+  private assistTimers = [ASSIST_INTERVAL, ASSIST_INTERVAL];
   private slimeUltTimer = 3.0;
   private heroRegenAccum = 0;
   private heroAttackCount = 0;
@@ -335,6 +361,9 @@ export class BattleEngine {
   private waveGemsStolen = 0;
   private unyieldingUsedThisWave = false;
   private invincibleTimer = 0;
+  private necklaceCounterCooldown = 0;
+  private bookResonanceCooldown = 0;
+  private raceUltTimer = 15;
 
   constructor(initialSave?: AnySaveData | null) {
     const parsed = parseSaveData(initialSave);
@@ -351,6 +380,7 @@ export class BattleEngine {
       this.endgame = new EndgameSystem(parsed.endgame);
       this.shop = new ShopSystem(parsed.shop);
       this.summon = new SummonSystem(parsed.summon);
+      this.eventScheduler = new EventScheduler(parsed.events);
       this.pendingOfflineReward = parsed.offlineReward;
     } else {
       this.collection = new CollectionSystem(null);
@@ -359,8 +389,15 @@ export class BattleEngine {
       this.endgame = new EndgameSystem(null);
       this.shop = new ShopSystem(null);
       this.summon = new SummonSystem(null);
+      this.eventScheduler = new EventScheduler(null);
     }
 
+    this.eventScheduler.syncClock();
+
+    for (const slot of [0, 1] as const) {
+      if (!this.canAssist(slot)) this.meta.assists[slot] = null;
+    }
+    this.grantLegionRewards();
     this.bonuses = this.collection.getCombatBonuses();
     this.stats = this.calculateFinalStats();
     this.heroHp = this.stats.maxHp;
@@ -384,6 +421,7 @@ export class BattleEngine {
       endgame: this.endgame.exportSave(),
       shop: this.shop.exportSave(),
       summon: this.summon.exportSave(),
+      events: this.eventScheduler.exportSave(),
     };
   }
 
@@ -461,7 +499,7 @@ export class BattleEngine {
       }
     }
 
-    if (needRecompute) this.recomputeStats();
+    if (this.grantLegionRewards() || needRecompute) this.recomputeStats();
     if (needSyncLoadout) this.syncEquippedLoadout();
     return notes;
   }
@@ -519,6 +557,7 @@ export class BattleEngine {
     const res = this.endgame.unlockOrUpgradeRelic(id, this.meta.forks);
     if (!res.ok) return { ok: false, msg: res.msg };
     this.meta.forks -= res.spent;
+    this.eventScheduler.recordWeeklyProgress('forge_reroll', 1);
     this.recomputeStats();
     return { ok: true, msg: res.msg };
   }
@@ -531,7 +570,10 @@ export class BattleEngine {
 
   public rerollTraits(forceConfirm = false): { ok: boolean; msg: string; needConfirm?: boolean } {
     const res = this.endgame.rerollTraits(forceConfirm);
-    if (res.ok) this.recomputeStats();
+    if (res.ok) {
+      this.eventScheduler.recordWeeklyProgress('forge_reroll', 1);
+      this.recomputeStats();
+    }
     return res;
   }
 
@@ -584,6 +626,8 @@ export class BattleEngine {
     this.gems += res.gems;
     this.meta.crystals += res.crystals;
     this.meta.forks += res.forks;
+    this.eventScheduler.recordWeeklyProgress('mine_gold_rush', 1);
+    if (this.grantLegionRewards()) this.recomputeStats();
     return { ok: true, msg: res.msg };
   }
 
@@ -621,16 +665,201 @@ export class BattleEngine {
     return reward;
   }
 
+  private grantLegionRewards(): boolean {
+    const roster = this.meta.slimes;
+    let changed = false;
+    const grant = (id: SlimeId, eligible: boolean) => {
+      if (eligible && !roster[id].unlocked) {
+        roster[id].unlocked = true;
+        changed = true;
+      }
+    };
+    grant('venom', this.maxStageReached > 5);
+    grant('stone', this.maxStageReached > 10);
+    grant('dragonkin', this.maxStageReached > 50);
+    grant('aurora', this.maxStageReached > 80);
+    grant('miner', this.endgame.mineDepth >= 15);
+    grant('alchemist', this.endgame.mineDepth >= 40);
+    grant('mech', this.shop.passPremiumClaimed.has(MECH_PASS_STAGE));
+    grant('bat', this.meta.fragments.bat >= FRAGMENTS_REQUIRED);
+    grant('priest', this.meta.fragments.priest >= FRAGMENTS_REQUIRED);
+    grant('echo', Object.values(roster).filter(s => s.unlocked).length >= 18);
+    grant('genesis', this.eventScheduler.mythicShards >= 10);
+    return changed;
+  }
+
+  // ===== 阶段 C：千层魔塔、试炼塔与周期活动接口 =====
+  public challengeTowerFloor(): { ok: boolean; msg: string } {
+    const floor = this.eventScheduler.towerFloor;
+    if (floor > 1000) return { ok: false, msg: '已通关全部 1,000 层无尽深渊魔塔！' };
+    const rule = getTowerBossRule(floor);
+    if (this.maxStageReached < rule.recommendedStage) {
+      return {
+        ok: false,
+        msg: `第 ${floor} 层【${rule.ruleName}】战力不足，建议推进至第 ${rule.recommendedStage} 关后再挑战！`,
+      };
+    }
+    this.eventScheduler.towerFloor += 1;
+    let gemsGain = 40 + Math.floor(floor / 5) * 8;
+    let oreGain = 8 + Math.floor(floor / 10) * 4;
+    let shardsGain = 0;
+    let forksGain = 0;
+    let reforgeGain = 0;
+    if (floor % 10 === 0) {
+      gemsGain += 200;
+      forksGain += 25;
+      this.summon.tickets.equip += 2;
+    }
+    if (floor % 50 === 0) {
+      reforgeGain += 5;
+      shardsGain += 2;
+    }
+    if (floor % 100 === 0) {
+      shardsGain += 3;
+      gemsGain += 500;
+    }
+    this.gems += gemsGain;
+    this.endgame.ore += oreGain;
+    this.meta.forks += forksGain;
+    this.collection.reforgeStones += reforgeGain;
+    this.eventScheduler.mythicShards += shardsGain;
+    if (this.grantLegionRewards()) this.recomputeStats();
+    return {
+      ok: true,
+      msg: `攻克魔塔第 ${floor} 层！钻石+${gemsGain} 蓝矿+${oreGain}${shardsGain > 0 ? ` 神话碎片+${shardsGain}` : ''}`,
+    };
+  }
+
+  public challengeDailyTrial(): { ok: boolean; msg: string } {
+    const day = this.eventScheduler.getCurrentDayIndex();
+    if (this.eventScheduler.trialClearedDay === day) {
+      return { ok: false, msg: '今日试炼塔已通关，明日 0 点刷新！' };
+    }
+    const weekday = getUtc8Weekday(day);
+    const info = getDailyTrialInfo(weekday);
+    const mult = weekday === 0 ? 2 : 1;
+    this.eventScheduler.trialClearedDay = day;
+    this.gems += 150 * mult;
+    this.collection.reforgeStones += 3 * mult;
+    this.meta.crystals += 45 * mult;
+    this.endgame.traitPoints += 30 * mult;
+    return { ok: true, msg: `通关【${info.name}】！钻石+${150 * mult} 重铸石+${3 * mult} 水晶+${45 * mult}` };
+  }
+
+  public claimWeeklyMilestone(index: number): { ok: boolean; msg: string } {
+    const ms = this.eventScheduler.claimWeeklyMilestone(index);
+    if (!ms) return { ok: false, msg: '未达标或已领取该档位奖励' };
+    this.gems += ms.gems;
+    this.collection.reforgeStones += ms.reforgeStones ?? 0;
+    this.endgame.traitPoints += ms.traitPoints ?? 0;
+    this.meta.forks += ms.forks ?? 0;
+    this.eventScheduler.mythicShards += ms.mythicShards ?? 0;
+    if (this.grantLegionRewards()) this.recomputeStats();
+    return { ok: true, msg: `领取周活动档位奖励：钻石+${ms.gems}！` };
+  }
+
+  public challengeWorldBoss(): { ok: boolean; msg: string } {
+    const ev = this.eventScheduler.getActiveWeeklyEvent();
+    if (ev.type !== 'world_boss') return { ok: false, msg: '当前非世界 Boss 讨伐周' };
+    if (this.eventScheduler.worldBossAttemptsToday <= 0) return { ok: false, msg: '今日挑战次数已用完' };
+    this.eventScheduler.worldBossAttemptsToday -= 1;
+    this.eventScheduler.recordWeeklyProgress('world_boss', 1);
+    const gemsGain = 120 + this.maxStageReached * 6;
+    this.gems += gemsGain;
+    return { ok: true, msg: `完成世界 Boss 讨伐！进度 +1，获得钻石 +${gemsGain}` };
+  }
+
+  public rollMonopolyDice(fixedRoll?: number): { ok: boolean; msg: string } {
+    const res = this.eventScheduler.rollMonopolyDice(fixedRoll);
+    if (!res.ok) return { ok: false, msg: '星界骰子不足（扫荡副本或跨天可获赠）' };
+    this.gems += res.gemsGained;
+    this.collection.reforgeStones += res.reforgeGained;
+    this.endgame.traitPoints += res.traitGained;
+    this.meta.forks += res.forksGained;
+    return {
+      ok: true,
+      msg: `掷出 ${res.roll} 点 → ${res.tile.label}${res.passedStart ? '（绕圈+30代币）' : ''}，代币+${res.tokensGained}`,
+    };
+  }
+
+  public buyEventShopItem(id: string): { ok: boolean; msg: string } {
+    const item = EVENT_SHOP_CATALOG.find((x) => x.id === id);
+    if (!item) return { ok: false, msg: '未知活动商品' };
+    const bought = this.eventScheduler.eventShopBought[id] || 0;
+    if (bought >= item.limit) return { ok: false, msg: '已达活动限购次数' };
+    if (this.eventScheduler.eventTokens < item.costTokens) {
+      return { ok: false, msg: `活动代币不足（需要 ${item.costTokens}）` };
+    }
+    this.eventScheduler.eventTokens -= item.costTokens;
+    this.eventScheduler.eventShopBought[id] = bought + 1;
+    if (item.rewardType === 'slime' && item.slimeId) {
+      this.meta.slimes[item.slimeId].unlocked = true;
+      this.grantLegionRewards();
+      this.recomputeStats();
+    } else if (item.rewardType === 'reforge') {
+      this.collection.reforgeStones += item.amount;
+    } else if (item.rewardType === 'trait') {
+      this.endgame.traitPoints += item.amount;
+    } else if (item.rewardType === 'forks') {
+      this.meta.forks += item.amount;
+    } else if (item.rewardType === 'gems') {
+      this.gems += item.amount;
+    } else if (item.rewardType === 'mythicShard') {
+      this.eventScheduler.mythicShards += item.amount;
+      if (this.grantLegionRewards()) this.recomputeStats();
+    }
+    return { ok: true, msg: `成功兑换【${item.name}】！` };
+  }
+
+  public debugSimulateNextDay(): string {
+    this.eventScheduler.debugDayOffset += 1;
+    const sync = this.eventScheduler.syncClock();
+    if (sync.dayChanged) {
+      this.meta.refillAllDungeonKeys(this.shop.privileges.extraDailyKey ? 1 : 0);
+      for (const p of ['equip', 'skill', 'companion'] as const) {
+        this.summon.pools[p].lastFreePullDay = null;
+      }
+    }
+    return `已模拟跨天（第 ${this.eventScheduler.getCurrentDayIndex()} 天）`;
+  }
+
+  public debugSwitchNextWeek(): string {
+    this.eventScheduler.debugWeekOffset += 1;
+    this.eventScheduler.syncClock();
+    return `已切换至：${this.eventScheduler.getActiveWeeklyEvent().name}`;
+  }
+
+  public debugSwitchNextBiweek(): string {
+    this.eventScheduler.debugBiweekOffset += 1;
+    this.eventScheduler.syncClock();
+    return `已切换主题活动：${this.eventScheduler.getActiveBiweeklyTheme().name}`;
+  }
+
+  public canAssist(slot: 0 | 1): boolean {
+    return isFeatureUnlocked(slot === 0 ? 'slimeAssist1' : 'slimeAssist2', this.maxStageReached);
+  }
+
+  public setAssist(slot: 0 | 1, id: SlimeId | null): boolean {
+    if ((slot !== 0 && slot !== 1) || !this.canAssist(slot)) return false;
+    const slots = this.meta.assists;
+    if (id !== null && (!this.meta.slimes[id]?.unlocked || this.meta.activeSlimeId === id || slots.includes(id))) return false;
+    slots[slot] = id;
+    this.assistTimers[slot] = ASSIST_INTERVAL;
+    return true;
+  }
+
   public unlockOrEquipSlime(id: SlimeId): { ok: boolean; message: string } {
     const def = SLIME_CATALOG.find((s) => s.id === id);
     if (!def) return { ok: false, message: '未知史莱姆' };
     const st = this.meta.slimes[id];
     if (!st.unlocked) {
+      if (!def.unlockGems) return { ok: false, message: def.source };
       if (this.gems < def.unlockGems) {
         return { ok: false, message: `需要 ${def.unlockGems} 钻石才能解锁【${def.name}】` };
       }
       this.gems -= def.unlockGems;
       st.unlocked = true;
+      this.grantLegionRewards();
       this.meta.equipSlime(id);
       this.recomputeStats();
       return { ok: true, message: `成功解锁并出战【${def.name}】！` };
@@ -662,7 +891,7 @@ export class BattleEngine {
     this.phase = 'DUNGEON_FIGHT';
     this.heroHp = this.stats.maxHp;
     this.projectiles = [];
-    const totalWaves = id === 'boss_rush' ? 3 : 1;
+    const totalWaves = id === 'boss_rush' || id === 'rune_secret' ? 3 : 1;
 
     this.activeDungeon = {
       id,
@@ -716,6 +945,7 @@ export class BattleEngine {
       },
     });
     this.quests.record('GACHA_PULL', pulls);
+    this.eventScheduler.recordWeeklyProgress('summon_carnival', pulls);
     this.recomputeStats();
     this.syncEquippedLoadout();
 
@@ -835,15 +1065,16 @@ export class BattleEngine {
           : skillDef.signatureTrait.baseValue
       : 0;
 
-    // 技能冷却应用进阶技能急速 + 套装/元素/种族共鸣 CDR（总上限 55%）
-    const totalCdr = Math.min(0.55, this.stats.advanced.skillHasteCdr + this.bonuses.skillCdrAdd);
+    // 技能冷却应用进阶技能急速 + 套装/元素/种族共鸣 + 遗物 CDR（总上限 55%）
+    const endMult = this.endgame.getMultipliers();
+    const totalCdr = Math.min(0.55, this.stats.advanced.skillHasteCdr + this.bonuses.skillCdrAdd + endMult.skillCdrAdd);
     const effectiveCooldown = Math.max(1.0, skill.cooldown * (1 - totalCdr));
     skill.remaining = effectiveCooldown;
 
-    // 遗物流派机制③：奥术回响流（装备史莱姆面具或巨龙雕像，35% 概率返还 40% 冷却并爆波）
+    // 遗物流派机制③：奥术回响流（装备史莱姆面具/幻影假面或巨龙雕像，35% 概率返还 40% 冷却并爆波）
     const maskId = this.endgame.equippedRelics.mask;
     const statueId = this.endgame.equippedRelics.statue;
-    if ((maskId === 'rel_mask_skill' || statueId === 'rel_stat_skill') && Math.random() < 0.35) {
+    if ((maskId === 'rel_mask_skill' || maskId === 'rel_mask_phantom' || statueId === 'rel_stat_skill') && Math.random() < 0.35) {
       skill.remaining = effectiveCooldown * 0.6;
       this.events.emit('relicProc', {
         kind: 'skill_echo',
@@ -876,7 +1107,17 @@ export class BattleEngine {
     }
 
     if (skillId === 'barrage') {
-      for (let i = 0; i < 5; i++) {
+      // 元素 Combo④：物理连击 + 奥术狂暴 = 无限弹幕（子弹数翻倍）
+      const isInfiniteBarrage = this.rageTimer > 0;
+      const count = isInfiniteBarrage ? 10 : 5;
+      if (isInfiniteBarrage) {
+        this.events.emit('relicProc', {
+          kind: 'skill_echo',
+          label: '🌀 无限弹幕 x2!',
+          targets: aliveTargets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
+        });
+      }
+      for (let i = 0; i < count; i++) {
         const target = aliveTargets[i % aliveTargets.length];
         const isCrit = Math.random() < this.getEffectiveCritRate();
         const mult = (skill.damageMultiplier / 2.2) * (isCrit ? this.stats.critDmg : 1);
@@ -902,26 +1143,64 @@ export class BattleEngine {
     }
 
     const traitKind = skillDef?.signatureTrait.kind;
+    const elem = skillDef?.element;
     for (let idx = 0; idx < aliveTargets.length; idx++) {
       const target = aliveTargets[idx];
       const isLastBounce = traitKind === 'bounce' && idx === aliveTargets.length - 1;
-      const isCrit = isLastBounce || Math.random() < Math.min(1, this.getEffectiveCritRate() + 0.15);
+      const isMeltCombo = (elem === 'fire' && target.slowTimer > 0) || (elem === 'ice' && (target.burnTimer ?? 0) > 0);
+      const isSuperconduct =
+        (elem === 'thunder' && target.slowTimer > 0) || (elem === 'ice' && (target.shockTimer ?? 0) > 0);
+      const isPoisonBoom =
+        (elem === 'fire' && Boolean(target.poison)) || (elem === 'poison' && (target.burnTimer ?? 0) > 0);
+
+      const isCrit =
+        isLastBounce || isMeltCombo || Math.random() < Math.min(1, this.getEffectiveCritRate() + 0.15);
       const variance = 0.94 + Math.random() * 0.12;
       const bounceBonus = traitKind === 'bounce' ? 1 + idx * traitVal : 1;
       const burnBonus = traitKind === 'burn_zone' ? 1 + traitVal : 1;
-      const mult = skill.damageMultiplier * bounceBonus * burnBonus * (isCrit ? this.stats.critDmg : 1) * variance;
+      const comboMult = (isSuperconduct ? 1.5 : 1) * (isMeltCombo ? 1.35 : 1);
+      const mult =
+        skill.damageMultiplier * bounceBonus * burnBonus * comboMult * (isCrit ? this.stats.critDmg : 1) * variance;
       const damage = this.stats.atk.mul(mult).floor().max(1);
 
-      if (skillId === 'frost' || traitKind === 'stun') {
+      if (elem === 'fire') target.burnTimer = Math.max(target.burnTimer ?? 0, 4.0);
+      if (elem === 'thunder') target.shockTimer = Math.max(target.shockTimer ?? 0, 4.0);
+      if (elem === 'poison' && !target.poison) {
+        target.poison = { remaining: 3, timer: 1, damage: this.stats.atk.mul(0.4).floor().max(1) };
+      }
+      if (elem === 'ice' || skillId === 'frost' || traitKind === 'stun') {
         target.slowTimer = Math.max(target.slowTimer, traitKind === 'stun' ? traitVal : 2.8);
       }
-      if (traitKind === 'armor_break') {
-        target.armorBreakTimer = 4.0;
-        target.armorBreakBonus = Math.max(target.armorBreakBonus ?? 0, traitVal);
+      if (traitKind === 'armor_break' || isSuperconduct) {
+        target.armorBreakTimer = Math.max(target.armorBreakTimer ?? 0, isSuperconduct ? 5.0 : 4.0);
+        target.armorBreakBonus = Math.max(target.armorBreakBonus ?? 0, isSuperconduct ? 0.25 : traitVal);
       }
 
       const wasAlive = target.alive;
       this.applyDamageToMonster(target, damage, isCrit, skillId);
+
+      if (isSuperconduct) {
+        this.events.emit('relicProc', {
+          kind: 'element_resonance',
+          label: '⚡ 超导碎裂!',
+          targets: [{ id: target.id, x: target.x, y: target.y }],
+        });
+      } else if (isMeltCombo) {
+        this.events.emit('relicProc', {
+          kind: 'element_resonance',
+          label: '🔥 极温融化!',
+          targets: [{ id: target.id, x: target.x, y: target.y }],
+        });
+      }
+      if (isPoisonBoom && target.alive) {
+        const boomDmg = this.stats.atk.mul(1.8).floor().max(1);
+        this.applyDamageToMonster(target, boomDmg, true, skillId);
+        this.events.emit('relicProc', {
+          kind: 'element_resonance',
+          label: '☠️ 剧毒引爆!',
+          targets: [{ id: target.id, x: target.x, y: target.y }],
+        });
+      }
 
       // 击杀传染 / 碎冰二次溅射
       if (traitKind === 'spread' && wasAlive && !target.alive) {
@@ -979,6 +1258,8 @@ export class BattleEngine {
     if (this.rageTimer > 0) this.rageTimer = Math.max(0, this.rageTimer - clampedDt);
     if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - clampedDt);
     if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - clampedDt);
+    if (this.necklaceCounterCooldown > 0) this.necklaceCounterCooldown = Math.max(0, this.necklaceCounterCooldown - clampedDt);
+    if (this.bookResonanceCooldown > 0) this.bookResonanceCooldown = Math.max(0, this.bookResonanceCooldown - clampedDt);
 
     for (const s of this.activeSkills) {
       if (s.remaining > 0) s.remaining = Math.max(0, s.remaining - clampedDt);
@@ -992,10 +1273,21 @@ export class BattleEngine {
     }
 
     for (const m of this.monsters) {
+      if (m.alive && m.poison) {
+        m.poison.timer -= clampedDt;
+        if (m.poison.timer <= 1e-8) {
+          const poison = m.poison;
+          poison.timer += 1;
+          if (--poison.remaining === 0) m.poison = undefined;
+          this.applyDamageToMonster(m, poison.damage, false, 'slime_ult');
+        }
+      }
       if (m.hitFlashTimer > 0) m.hitFlashTimer = Math.max(0, m.hitFlashTimer - clampedDt);
       if (m.knockbackOffset > 0) m.knockbackOffset = Math.max(0, m.knockbackOffset - clampedDt * 92);
       if (m.attackAnimTimer > 0) m.attackAnimTimer = Math.max(0, m.attackAnimTimer - clampedDt);
       if (m.slowTimer > 0) m.slowTimer = Math.max(0, m.slowTimer - clampedDt);
+      if (m.burnTimer && m.burnTimer > 0) m.burnTimer = Math.max(0, m.burnTimer - clampedDt);
+      if (m.shockTimer && m.shockTimer > 0) m.shockTimer = Math.max(0, m.shockTimer - clampedDt);
       if (m.armorBreakTimer && m.armorBreakTimer > 0) {
         m.armorBreakTimer = Math.max(0, m.armorBreakTimer - clampedDt);
         if (m.armorBreakTimer === 0) m.armorBreakBonus = 0;
@@ -1036,6 +1328,18 @@ export class BattleEngine {
       }
     }
 
+    const assistCdScale = this.endgame.equippedRelics.statue ? 0.8 : 1;
+    for (const slot of [0, 1] as const) {
+      const id = this.meta.assists[slot];
+      if (!id || !this.canAssist(slot)) continue;
+      this.assistTimers[slot] -= clampedDt;
+      if (this.assistTimers[slot] > 1e-8) continue;
+      const targets = this.monsters.filter(m => m.alive && m.x <= ATTACK_RANGE_MAX_X);
+      if (!targets.length) continue;
+      this.assistTimers[slot] = ASSIST_INTERVAL * assistCdScale;
+      this.triggerSlimeUltimate(targets, SLIME_CATALOG.find(s => s.id === id)!, slot);
+    }
+
     if (this.autoSkill) {
       for (const s of this.activeSkills) {
         if (s.remaining <= 0 && this.castSkill(s.id)) break;
@@ -1058,12 +1362,19 @@ export class BattleEngine {
     }
 
     if (frontMonster && frontMonster.x <= ATTACK_RANGE_MAX_X) {
+      const compAspdMult = 1 + this.endgame.getMultipliers().compAspdAdd;
       for (const comp of this.companions) {
         comp.attackTimer -= clampedDt;
         if (comp.attackTimer <= 0) {
-          comp.attackTimer = comp.attackInterval;
+          comp.attackTimer = comp.attackInterval / compAspdMult;
           this.fireCompanionProjectile(comp, frontMonster);
         }
+      }
+      // 同族 3 只合体奥义（每 15 秒自动触发）
+      this.raceUltTimer -= clampedDt;
+      if (this.raceUltTimer <= 0) {
+        this.raceUltTimer = 15;
+        this.triggerCompanionRaceUltimates();
       }
     }
 
@@ -1148,25 +1459,59 @@ export class BattleEngine {
     };
   }
 
-  private triggerSlimeUltimate(targets: MonsterEntity[]): void {
-    const slimeDef = this.meta.getActiveSlimeDef();
+  private triggerSlimeUltimate(targets: MonsterEntity[], slimeDef: SlimeDef = this.meta.getActiveSlimeDef(), assistSlot?: number): void {
     const st = this.meta.slimes[slimeDef.id];
-    this.slimeUltTimer = slimeDef.skillCooldown;
+    const end = this.endgame.getMultipliers();
+    const hasStatue = Boolean(this.endgame.equippedRelics.statue);
+    if (assistSlot === undefined) this.slimeUltTimer = slimeDef.skillCooldown * (hasStatue ? 0.8 : 1);
+    const power = assistSlot === undefined ? 1 : ASSIST_POWER;
 
-    const scaledMult = slimeDef.skillMultiplier * (1 + (st.level - 1) * 0.08);
+    // 遗物流派机制⑥：军团大招流（装备雕像槽遗物，缩短大招CD 20% 并有 25% 概率触发双倍大招）
+    const doubleUlt = hasStatue && Math.random() < 0.25;
+    if (doubleUlt) {
+      this.events.emit('relicProc', {
+        kind: 'legion_ult',
+        label: '🗿 军团双倍大招!',
+        targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
+      });
+    }
+
+    const scaledMult =
+      power *
+      slimeDef.skillMultiplier *
+      (1 + (st.level - 1) * 0.08) *
+      (1 + end.ultDmgAdd) *
+      (doubleUlt ? 2 : 1);
     this.events.emit('slimeUltimate', {
+      assistSlot,
       slimeId: slimeDef.id,
       skillName: slimeDef.skillName,
       color: slimeDef.auraColor,
       targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
     });
 
+    const id = slimeDef.id;
+    if (id === 'stone') this.invincibleTimer = Math.max(this.invincibleTimer, 1);
+    if (id === 'priest' || id === 'bat') this.heroHp = this.heroHp.add(this.stats.maxHp.mul(0.1 * power)).min(this.stats.maxHp);
+    if (id === 'aurora') for (const skill of this.activeSkills) skill.remaining = Math.max(0, skill.remaining - 1);
+    if (id === 'genesis' || id === 'pudding') this.rageTimer = Math.max(this.rageTimer, 2);
+    if (id === 'miner' || id === 'alchemist') this.gold = this.gold.add(getMonsterStats(this.stageIndex, false).goldDrop);
     for (const target of targets) {
-      const guaranteedCrit = slimeDef.id === 'thunder' || Math.random() < this.getEffectiveCritRate();
-      const mult = scaledMult * (guaranteedCrit ? this.stats.critDmg : 1);
+      const guaranteedCrit = id === 'thunder' || id === 'dragonkin' || Math.random() < this.getEffectiveCritRate();
+      const mult = scaledMult * (id === 'valkyrie' && target.isBoss ? 2 : 1) * (guaranteedCrit ? this.stats.critDmg : 1);
       const damage = this.stats.atk.mul(mult).floor().max(1);
-      if (slimeDef.id === 'frost') target.slowTimer = 3.0;
-      this.applyDamageToMonster(target, damage, guaranteedCrit, 'slime_ult');
+      if (id === 'frost' || id === 'traveler' || id === 'mermaid') target.slowTimer = 3.0;
+      if (id === 'mermaid') {
+        target.armorBreakBonus = Math.max(target.armorBreakBonus ?? 0, 0.2);
+        target.armorBreakTimer = Math.max(target.armorBreakTimer ?? 0, 3);
+      }
+      if (id === 'venom' || id === 'dragonkin') {
+        const tick = damage.mul(0.25).floor().max(1);
+        target.poison = { remaining: 2, timer: 1, damage: tick };
+        this.applyDamageToMonster(target, damage.mul(0.5).floor().max(1), guaranteedCrit, 'slime_ult');
+      } else {
+        this.applyDamageToMonster(target, damage, guaranteedCrit, 'slime_ult');
+      }
     }
   }
 
@@ -1177,16 +1522,17 @@ export class BattleEngine {
     const baseStats = getMonsterStats(scaleStage, d.id === 'boss_rush' || d.id === 'dwarven_king');
     this.monsters = [];
 
-    if (d.id === 'boss_rush') {
+    if (d.id === 'boss_rush' || d.id === 'pet_paradise') {
+      const isPet = d.id === 'pet_paradise';
       this.monsters.push({
         id: this.nextEntityId++,
         isBoss: true,
-        variant: 'normal',
-        species: 'goblin',
+        variant: isPet ? 'golden' : 'normal',
+        species: isPet ? 'goblin' : 'goblin',
         scaleFactor: 1,
-        moveSpeedMult: 1,
-        name: `讨伐首领 (${d.wave}/${d.totalWaves})`,
-        color: 0xdc2626,
+        moveSpeedMult: isPet ? 1.15 : 1,
+        name: isPet ? `萌宠守卫 Lv.${d.level}` : `讨伐首领 (${d.wave}/${d.totalWaves})`,
+        color: isPet ? 0x06b6d4 : 0xdc2626,
         x: 440,
         y: GROUND_Y + 6,
         hp: baseStats.maxHp.mul(0.85 + d.wave * 0.35).floor().max(1),
@@ -1272,11 +1618,24 @@ export class BattleEngine {
     const def = DUNGEON_CATALOG.find((d) => d.id === id)!;
     let gemsGained = 0;
     let goldGained = BigNumber.ZERO;
+    let fragmentReward: string | undefined;
     let crystalsGained = 0;
     let forksGained = 0;
+    let reforgeStonesGained = 0;
+    let traitPointsGained = 0;
+    let companionTicketsGained = 0;
     let bonusPulls: GachaPullResult[] = [];
 
     if (victory) {
+      this.eventScheduler.diceCount += 1; // 通关/扫荡日常副本固定送 1 枚星界骰子
+      const member = id === 'boss_rush' ? 'bat' : id === 'village_raid' ? 'priest' : null;
+      if (member && !this.meta.slimes[member].unlocked) {
+        const count = ++this.meta.fragments[member];
+        const name = SLIME_CATALOG.find(s => s.id === member)!.name;
+        if (this.grantLegionRewards()) this.recomputeStats();
+        fragmentReward = this.meta.slimes[member].unlocked
+          ? '已解锁' + name : name + '碎片 ' + count + '/' + FRAGMENTS_REQUIRED;
+      }
       if (advanceLevel) {
         this.meta.dungeons[id].level += 1;
       }
@@ -1302,6 +1661,16 @@ export class BattleEngine {
         this.meta.crystals += crystalsGained;
         this.recomputeStats();
         this.syncEquippedLoadout();
+      } else if (id === 'rune_secret') {
+        reforgeStonesGained = 4 + Math.floor(level * 1.5);
+        traitPointsGained = 35 + level * 15;
+        this.collection.reforgeStones += reforgeStonesGained;
+        this.endgame.traitPoints += traitPointsGained;
+      } else if (id === 'pet_paradise') {
+        companionTicketsGained = 1 + Math.floor(level / 3);
+        crystalsGained = 35 + level * 15;
+        this.summon.tickets.companion += companionTicketsGained;
+        this.meta.crystals += crystalsGained;
       }
     }
 
@@ -1312,8 +1681,12 @@ export class BattleEngine {
       victory,
       gemsGained,
       goldGained,
+      fragmentReward,
       crystalsGained,
       forksGained,
+      reforgeStonesGained,
+      traitPointsGained,
+      companionTicketsGained,
       bonusPulls,
     };
   }
@@ -1357,12 +1730,13 @@ export class BattleEngine {
       (end.atkMult + shopBadges.atk) *
       bless.atkMult;
     const hpMult = this.bonuses.equipAndCatalogHpMult * slimeB.hpMult * end.hpMult;
-    const regenMult = hpMult * (1 + this.bonuses.affixSummary.hpRegenAdd);
+    const regenMult = hpMult * (1 + this.bonuses.affixSummary.hpRegenAdd) + end.hpRegenAdd * hpMult;
+    const extraRegenFlat = base.maxHp.mul(hpMult * end.hpRegenAdd);
 
     return {
       atk: base.atk.mul(atkMult).floor().max(1),
       maxHp: base.maxHp.mul(hpMult).floor().max(1),
-      hpRegen: base.hpRegen.mul(regenMult).floor().max(1),
+      hpRegen: base.hpRegen.mul(regenMult).add(extraRegenFlat).floor().max(1),
       aspd: Number((base.aspd * (end.aspdMult + this.bonuses.aspdAdd)).toFixed(2)),
       critRate: Math.min(1, base.critRate + end.critRateAdd + this.bonuses.critRateAdd),
       critDmg: base.critDmg + end.critDmgAdd + this.bonuses.critDmgAdd,
@@ -1410,6 +1784,7 @@ export class BattleEngine {
         const st = this.collection.getItemState(id);
         const offset = COMPANION_OFFSETS[idx % COMPANION_OFFSETS.length];
         const interval = def.personality === 'hothead' ? def.attackInterval / 1.25 : def.attackInterval;
+        const evo = getCompanionEvolutionStage(st.level);
         return {
           id: def.id,
           name: def.name,
@@ -1418,7 +1793,7 @@ export class BattleEngine {
           offsetY: offset.y,
           attackInterval: Number(interval.toFixed(3)),
           attackTimer: prevCompTimers.get(id) ?? 0.3 + idx * 0.15,
-          damageMultiplier: getScaledBonus(def.baseDamageMult, st.level),
+          damageMultiplier: getScaledBonus(def.baseDamageMult, st.level) * evo.damageMult,
           projectileColor: def.projectileColor,
           bodyColor: def.bodyColor,
           spriteAsset: def.spriteAsset,
@@ -1434,6 +1809,50 @@ export class BattleEngine {
       if (!closest || m.x < closest.x) closest = m;
     }
     return closest;
+  }
+
+  private triggerCompanionRaceUltimates(): void {
+    const counts: Record<string, number> = {};
+    for (const id of this.collection.equippedCompanions) {
+      const def = COMPANION_CATALOG.find((c) => c.id === id);
+      if (def) counts[def.race] = (counts[def.race] || 0) + 1;
+    }
+    const targets = this.monsters.filter((m) => m.alive && m.x <= ATTACK_RANGE_MAX_X);
+    if (targets.length === 0) return;
+
+    if ((counts.bird || 0) >= 3) {
+      const dmg = this.stats.atk.mul(4.5).floor().max(1);
+      for (const m of targets) this.applyDamageToMonster(m, dmg, true, 'barrage');
+      this.events.emit('relicProc', {
+        kind: 'legion_ult',
+        label: '🔥 百鸟朝凤!',
+        targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
+      });
+    }
+    if ((counts.dragon || 0) >= 3) {
+      const dmg = this.stats.atk.mul(5.5).floor().max(1);
+      for (const m of targets) {
+        m.burnTimer = Math.max(m.burnTimer ?? 0, 4.0);
+        this.applyDamageToMonster(m, dmg, true, 'barrage');
+      }
+      this.events.emit('relicProc', {
+        kind: 'legion_ult',
+        label: '🐲 三龙吐息!',
+        targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
+      });
+    }
+    if ((counts.spirit || 0) >= 3) {
+      const dmg = this.stats.atk.mul(4.0).floor().max(1);
+      for (const m of targets) {
+        m.slowTimer = Math.max(m.slowTimer, 4.0);
+        this.applyDamageToMonster(m, dmg, false, 'barrage');
+      }
+      this.events.emit('relicProc', {
+        kind: 'legion_ult',
+        label: '⏳ 时空静滞!',
+        targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
+      });
+    }
   }
 
   private fireHeroProjectile(target: MonsterEntity): void {
@@ -1484,7 +1903,8 @@ export class BattleEngine {
     // 遗物流派机制①：硬币流（装备硬币槽遗物，每 4 次普攻抛射 3 枚高伤追踪金币炮弹）
     this.heroAttackCount += 1;
     if (this.endgame.equippedRelics.coin && this.heroAttackCount % 4 === 0) {
-      for (let i = 0; i < 3; i++) {
+      const coinCount = this.stats.advanced.doubleShotChance > 0 && Math.random() < this.stats.advanced.doubleShotChance ? 4 : 3;
+      for (let i = 0; i < coinCount; i++) {
         this.projectiles.push({
           id: this.nextEntityId++,
           source: 'barrage',
@@ -1532,11 +1952,10 @@ export class BattleEngine {
 
     this.events.emit('companionAttacked', { id: comp.id });
 
-    // 遗物流派机制②：同伴闪电流（装备小鸡雕像或天使之羽，同伴每攻击 3 次劈下额外连锁天雷）
+    // 遗物流派机制②：同伴闪电流（装备小鸡雕像或羽毛槽遗物，同伴每攻击 3 次劈下额外连锁天雷）
     this.companionAttackCount += 1;
     if (
-      (this.endgame.equippedRelics.statue === 'rel_stat_comp' ||
-        this.endgame.equippedRelics.feather === 'rel_feath_comp') &&
+      (this.endgame.equippedRelics.statue === 'rel_stat_comp' || Boolean(this.endgame.equippedRelics.feather)) &&
       this.companionAttackCount % 3 === 0
     ) {
       const boltDmg = this.stats.atk.mul(1.85).floor().max(1);
@@ -1604,6 +2023,59 @@ export class BattleEngine {
     target.hp = target.hp.sub(finalDmg).max(BigNumber.ZERO);
     target.hitFlashTimer = 0.095;
     target.knockbackOffset = isCrit ? 14 : 7;
+
+    // 遗物流派机制⑤：元素共鸣流（装备魔典槽遗物，毒与冰霜减速叠加时引爆额外最大生命百分比伤害）
+    if (
+      target.hp.gt(0) &&
+      this.endgame.equippedRelics.book &&
+      this.bookResonanceCooldown <= 0 &&
+      target.poison &&
+      target.slowTimer > 0
+    ) {
+      this.bookResonanceCooldown = 3;
+      const pctCap = target.isBoss ? 0.02 : 0.06;
+      const resDmg = target.maxHp.mul(pctCap).max(this.stats.atk.mul(1.8)).floor().max(1);
+      target.hp = target.hp.sub(resDmg).max(BigNumber.ZERO);
+      this.events.emit('damageDealt', {
+        targetId: target.id,
+        x: target.x,
+        y: target.y - (target.isBoss ? 104 : 70),
+        damage: resDmg,
+        isCrit: true,
+        source: 'barrage',
+      });
+      this.events.emit('relicProc', {
+        kind: 'element_resonance',
+        label: '📗 元素共鸣!',
+        targets: [{ id: target.id, x: target.x, y: target.y }],
+      });
+    }
+
+    // 遗物流派机制⑦：屠王斩杀流（装备圣杯槽遗物，Boss 血量低于 25% 降下裁决雷击，每只 Boss 触发 1 次）
+    if (
+      target.hp.gt(0) &&
+      target.isBoss &&
+      !target.executedByChalice &&
+      this.endgame.equippedRelics.chalice &&
+      target.hp.lte(target.maxHp.mul(0.25))
+    ) {
+      target.executedByChalice = true;
+      const execDmg = this.stats.atk.mul(4.5 * (1 + this.stats.advanced.bossDmgBonus)).floor().max(1);
+      target.hp = target.hp.sub(execDmg).max(BigNumber.ZERO);
+      this.events.emit('damageDealt', {
+        targetId: target.id,
+        x: target.x,
+        y: target.y - 110,
+        damage: execDmg,
+        isCrit: true,
+        source: 'barrage',
+      });
+      this.events.emit('relicProc', {
+        kind: 'boss_execute',
+        label: '⚖️ 屠王裁决!',
+        targets: [{ id: target.id, x: target.x, y: target.y }],
+      });
+    }
 
     if (this.activeDungeon) {
       this.activeDungeon.damageDealtTotal = this.activeDungeon.damageDealtTotal.add(finalDmg);
@@ -1676,6 +2148,28 @@ export class BattleEngine {
       this.heroHp = next.max(BigNumber.ZERO);
     }
     this.events.emit('heroDamaged', { amount: actual });
+
+    // 遗物流派机制④：狂战反击流（装备项链槽遗物，受击或血量 < 50% 生成护盾回复并释放全屏反击震荡波）
+    if (
+      this.endgame.equippedRelics.necklace &&
+      this.necklaceCounterCooldown <= 0 &&
+      (this.heroHp.lte(this.stats.maxHp.mul(0.5)) || actual.gt(0))
+    ) {
+      this.necklaceCounterCooldown = 5;
+      this.heroHp = this.heroHp.add(this.stats.maxHp.mul(0.15)).min(this.stats.maxHp);
+      const waveDmg = this.stats.atk.mul(1.6).floor().max(1);
+      const targets = this.monsters.filter((m) => m.alive);
+      for (const m of targets) {
+        this.applyDamageToMonster(m, waveDmg, false, 'hero');
+      }
+      if (targets.length > 0) {
+        this.events.emit('relicProc', {
+          kind: 'counter_wave',
+          label: '📿 狂战反击!',
+          targets: targets.map((m) => ({ id: m.id, x: m.x, y: m.y })),
+        });
+      }
+    }
   }
 
   private onWaveCleared(): void {
@@ -1697,6 +2191,7 @@ export class BattleEngine {
       const prevMaxStage = this.maxStageReached;
       this.stageIndex += 1;
       this.maxStageReached = Math.max(this.maxStageReached, this.stageIndex);
+      if (this.grantLegionRewards()) this.recomputeStats();
       this.waveIndex = 1;
       this.isLooping = false;
       this.heroHp = this.stats.maxHp;
