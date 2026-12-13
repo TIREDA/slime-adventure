@@ -35,7 +35,7 @@ src/
 │   ├── VfxHelpers.ts          # 飘字/粒子/金币对象池
 │   └── VfxTextures.ts         # 特效纹理工厂
 ├── audio/                     # 【音频层】
-│   └── SoundFX.ts             # Web Audio 合成音效与 BGM（可替换为外部音频资产）
+│   └── SoundFX.ts             # Web Audio 合成音效与 BGM，遵循 Codex 原创素材约定
 └── ui/                        # 【React 交互界面层】
     ├── GameIcons.tsx          # 占位矢量徽章
     ├── CollectionPanels.tsx   # 装备/技能/同伴与三池召唤验证壳（概率表/心愿单/保底/免费抽）
@@ -89,6 +89,8 @@ $$\text{FinalATK} = \text{BaseATK} \times M_{\text{武器装备}} \times M_{\tex
 - 召唤演出：`summonCompleted`（携带 `SummonBatchSummary`：`items / highestRarity / animationTier / hasFakeout / usedTickets / spentGems / isFreePull`）
 
 ### 3.3 舞台坐标与素材目录约定（参考基准）
+
+所有游戏素材均由 Codex 原创生成。新增或替换时同步更新[素材来源与验收记录](./ASSET_ORIGIN.md)。
 - **逻辑战斗坐标**：画布基准 `540 × 460`，主角站位 `HERO_X = 108`、地面 `GROUND_Y = 305`、索敌右边界 `ATTACK_RANGE_MAX_X = 485`（重做舞台时按比例缩放即可）。
 - **素材目录（`public/assets/`）**：
   - 角色/怪物/背景：`hero-slime.png`、`boss-*.png`、`monster-*.png`、`comp-*.png`、`bg-*.webp`、`fg-*.png`

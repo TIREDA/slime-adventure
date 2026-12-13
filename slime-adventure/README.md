@@ -73,6 +73,7 @@ node scripts/.sim-out.mjs 100 61
 | Web Audio 打击音效与奇幻循环 BGM | `src/audio/SoundFX.ts` |
 
 ## 文档索引（含后续规划）
+- 游戏美术素材：[来源与验收记录](./docs/ASSET_ORIGIN.md) · [原创图标目录与原始图集](./docs/ASSET_CATALOG.md)
 - **总控约束宪法与 3 期开发路线图（先读此篇）**：[docs/ROADMAP_AND_CONSTRAINTS.md](./docs/ROADMAP_AND_CONSTRAINTS.md)
 - 架构、数值与视觉规范：[docs/DESIGN_AND_ARCH.md](./docs/DESIGN_AND_ARCH.md)
 - 能力成长斜率重构与进阶 6 项扩展方案：[docs/GROWTH_SYSTEM_PLAN.md](./docs/GROWTH_SYSTEM_PLAN.md)

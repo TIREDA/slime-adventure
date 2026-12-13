@@ -1,0 +1,183 @@
+# 原创图标目录与原始图集
+
+2026-12-13 · [返回来源与验收记录](./ASSET_ORIGIN.md)
+
+本次会话共生成 **6 张透明 PNG 图集**，裁切得到 **110 张独立图标**。图集保存在 [art-sources](./art-sources/)，成品在 [public/assets/icons](../public/assets/icons/)。图集只用于追溯和重新切图，不随游戏加载。点击下方图集名称查看原图，点击单个文件名查看成品。
+
+| 批次 | 原始图集 | 原图尺寸 | 排列 | 成品 | 首次提交 |
+| --- | --- | --- | --- | --- | --- |
+| 01 | [进阶属性、技能与导航](./art-sources/01-growth-skills.png) | 1122 × 1402 | 4 列 × 5 行 | 20 张 | `28ef117` |
+| 02 | [同伴与导航](./art-sources/02-companions.png) | 1254 × 1254 | 4 列 × 4 行 | 16 张 | `28ef117` |
+| 03 | [武器](./art-sources/03-weapons.png) | 948 × 1659 | 4 列 × 7 行 | 28 张 | `28ef117` |
+| 04 | [防具](./art-sources/04-armor.png) | 948 × 1659 | 4 列 × 7 行 | 28 张 | `28ef117` |
+| 05 | [战斗界面](./art-sources/05-hud.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | `ea5e6f1` |
+| 06 | [军团头像与副本](./art-sources/06-slimes-dungeons.png) | 1254 × 1254 | 3 列 × 3 行 | 9 张 | `ea5e6f1` |
+
+## 使用与复核
+
+- **生成记录**　本次 Codex 会话 `01a26f30-6dee-7e01-8ebc-c60eedb08e46` 使用内置图像生成工具原创绘制。各批次保留工具输出的原始文件名和未修改的原图。风格统一采用深棕轮廓、高光和明亮色块，以便小尺寸识别。
+- **切图参数**　[下载逐图裁切坐标及 SHA-256 清单](./art-sources/manifest.csv)。行、列从 1 开始，像素坐标以原图左上角为 (0, 0)。用 Sharp 按左、上、宽、高提取，保持比例居中缩放、透明补边并输出调色板 PNG。第 05 批为 96 × 96，使用默认质量，其余为 128 × 128，质量参数 95。各行间距有差异，请按清单裁切。
+- **核验结果**　6 张归档图与生成工具输出的 SHA-256 均一致。按原参数重切后，110 个文件与当前项目成品逐字节一致，且与两次提交新增的图标文件集合相符。
+
+## 接入位置
+
+| 用途 | 代码入口 |
+| --- | --- |
+| 进阶属性、战斗资源、技能栏、祝福和底部导航 | [App.tsx](../src/App.tsx) |
+| 武器、防具、技能、同伴及召唤结果 | [图鉴路径映射](../src/ui/collectionArt.ts) · [图鉴与召唤面板](../src/ui/CollectionPanels.tsx) |
+| 军团、资源副本和副本结算 | [MetaPanels.tsx](../src/ui/MetaPanels.tsx) |
+| 商城、召唤特写、战报 | [商城](../src/ui/ShopModal.tsx) · [特写](../src/ui/SummonStageOverlay.tsx) · [战报](../src/ui/SummonReportCard.ts) |
+
+**接入时的界面截图**　[成长](./previews/growth.png) · [进阶](./previews/advanced.png) · [装备](./previews/gear.png) · [首领战](./previews/boss.png)。截图用于展示原接入效果，不计入原创图标数量。
+
+## 01　进阶属性、技能与导航
+
+[打开原图](./art-sources/01-growth-skills.png) · 生成文件 `exec-8dd2a4c6-2b8b-4a51-a0c5-39ec4b73e425.png`
+
+| 原图行列 | 预览 | 名称或用途 | 成品文件 |
+| --- | --- | --- | --- |
+| 1 行 1 列 | <img src="../public/assets/icons/stat-doubleShot.png" width="40" alt="双重射击"> | 双重射击 | [`stat-doubleShot.png`](../public/assets/icons/stat-doubleShot.png) |
+| 1 行 2 列 | <img src="../public/assets/icons/stat-skillHaste.png" width="40" alt="技能急速"> | 技能急速 | [`stat-skillHaste.png`](../public/assets/icons/stat-skillHaste.png) |
+| 1 行 3 列 | <img src="../public/assets/icons/stat-companionSynergy.png" width="40" alt="同伴协同"> | 同伴协同 | [`stat-companionSynergy.png`](../public/assets/icons/stat-companionSynergy.png) |
+| 1 行 4 列 | <img src="../public/assets/icons/stat-bossBreaker.png" width="40" alt="Boss 破甲"> | Boss 破甲 | [`stat-bossBreaker.png`](../public/assets/icons/stat-bossBreaker.png) |
+| 2 行 1 列 | <img src="../public/assets/icons/stat-treasureSense.png" width="40" alt="精英嗅觉"> | 精英嗅觉 | [`stat-treasureSense.png`](../public/assets/icons/stat-treasureSense.png) |
+| 2 行 2 列 | <img src="../public/assets/icons/stat-comboBlast.png" width="40" alt="连击余震"> | 连击余震 | [`stat-comboBlast.png`](../public/assets/icons/stat-comboBlast.png) |
+| 2 行 3 列 | <img src="../public/assets/icons/skill-hammer_smash.png" width="40" alt="巨锤重击"> | 巨锤重击 | [`skill-hammer_smash.png`](../public/assets/icons/skill-hammer_smash.png) |
+| 2 行 4 列 | <img src="../public/assets/icons/skill-blade_storm.png" width="40" alt="无双剑刃风暴"> | 无双剑刃风暴 | [`skill-blade_storm.png`](../public/assets/icons/skill-blade_storm.png) |
+| 3 行 1 列 | <img src="../public/assets/icons/skill-venom_dart.png" width="40" alt="瘟疫蔓延"> | 瘟疫蔓延 | [`skill-venom_dart.png`](../public/assets/icons/skill-venom_dart.png) |
+| 3 行 2 列 | <img src="../public/assets/icons/skill-abyss_plague.png" width="40" alt="深渊蚀骨毒潮"> | 深渊蚀骨毒潮 | [`skill-abyss_plague.png`](../public/assets/icons/skill-abyss_plague.png) |
+| 3 行 3 列 | <img src="../public/assets/icons/skill-thunder_array.png" width="40" alt="九霄天雷阵"> | 九霄天雷阵 | [`skill-thunder_array.png`](../public/assets/icons/skill-thunder_array.png) |
+| 3 行 4 列 | <img src="../public/assets/icons/skill-zeus_judgment.png" width="40" alt="苍穹雷神裁决"> | 苍穹雷神裁决 | [`skill-zeus_judgment.png`](../public/assets/icons/skill-zeus_judgment.png) |
+| 4 行 1 列 | <img src="../public/assets/icons/skill-ice_shard.png" width="40" alt="寒冰箭雨"> | 寒冰箭雨 | [`skill-ice_shard.png`](../public/assets/icons/skill-ice_shard.png) |
+| 4 行 2 列 | <img src="../public/assets/icons/skill-absolute_zero.png" width="40" alt="绝对零度"> | 绝对零度 | [`skill-absolute_zero.png`](../public/assets/icons/skill-absolute_zero.png) |
+| 4 行 3 列 | <img src="../public/assets/icons/skill-arcane_bolt.png" width="40" alt="奥术飞弹"> | 奥术飞弹 | [`skill-arcane_bolt.png`](../public/assets/icons/skill-arcane_bolt.png) |
+| 4 行 4 列 | <img src="../public/assets/icons/skill-time_mirror.png" width="40" alt="时空镜像"> | 时空镜像 | [`skill-time_mirror.png`](../public/assets/icons/skill-time_mirror.png) |
+| 5 行 1 列 | <img src="../public/assets/icons/skill-fire_ring.png" width="40" alt="爆裂火环"> | 爆裂火环 | [`skill-fire_ring.png`](../public/assets/icons/skill-fire_ring.png) |
+| 5 行 2 列 | <img src="../public/assets/icons/skill-dragon_breath.png" width="40" alt="炎龙吐息"> | 炎龙吐息 | [`skill-dragon_breath.png`](../public/assets/icons/skill-dragon_breath.png) |
+| 5 行 3 列 | <img src="../public/assets/icons/nav-adventure.png" width="40" alt="冒险"> | 冒险 | [`nav-adventure.png`](../public/assets/icons/nav-adventure.png) |
+| 5 行 4 列 | <img src="../public/assets/icons/nav-summon.png" width="40" alt="召唤"> | 召唤 | [`nav-summon.png`](../public/assets/icons/nav-summon.png) |
+
+## 02　同伴与导航
+
+[打开原图](./art-sources/02-companions.png) · 生成文件 `exec-f9b5af35-759b-4fd0-bb17-7eb9bfdf8bcf.png`
+
+| 原图行列 | 预览 | 名称或用途 | 成品文件 |
+| --- | --- | --- | --- |
+| 1 行 1 列 | <img src="../public/assets/icons/comp-phoenix_chick.png" width="40" alt="雷神金凤"> | 雷神金凤 | [`comp-phoenix_chick.png`](../public/assets/icons/comp-phoenix_chick.png) |
+| 1 行 2 列 | <img src="../public/assets/icons/comp-sand_scorpion.png" width="40" alt="赤尾毒蝎"> | 赤尾毒蝎 | [`comp-sand_scorpion.png`](../public/assets/icons/comp-sand_scorpion.png) |
+| 1 行 3 列 | <img src="../public/assets/icons/comp-jade_serpent.png" width="40" alt="翡翠灵蟒"> | 翡翠灵蟒 | [`comp-jade_serpent.png`](../public/assets/icons/comp-jade_serpent.png) |
+| 1 行 4 列 | <img src="../public/assets/icons/comp-tadpole_scout.png" width="40" alt="泡泡蝌蚪"> | 泡泡蝌蚪 | [`comp-tadpole_scout.png`](../public/assets/icons/comp-tadpole_scout.png) |
+| 2 行 1 列 | <img src="../public/assets/icons/comp-abyss_toad.png" width="40" alt="深海晶蟾"> | 深海晶蟾 | [`comp-abyss_toad.png`](../public/assets/icons/comp-abyss_toad.png) |
+| 2 行 2 列 | <img src="../public/assets/icons/comp-forest_fox.png" width="40" alt="灵尾小狐"> | 灵尾小狐 | [`comp-forest_fox.png`](../public/assets/icons/comp-forest_fox.png) |
+| 2 行 3 列 | <img src="../public/assets/icons/comp-frost_wolf.png" width="40" alt="霜牙战狼"> | 霜牙战狼 | [`comp-frost_wolf.png`](../public/assets/icons/comp-frost_wolf.png) |
+| 2 行 4 列 | <img src="../public/assets/icons/comp-celestial_tiger.png" width="40" alt="白虎圣兽"> | 白虎圣兽 | [`comp-celestial_tiger.png`](../public/assets/icons/comp-celestial_tiger.png) |
+| 3 行 1 列 | <img src="../public/assets/icons/comp-whelp_green.png" width="40" alt="幼绿龙崽"> | 幼绿龙崽 | [`comp-whelp_green.png`](../public/assets/icons/comp-whelp_green.png) |
+| 3 行 2 列 | <img src="../public/assets/icons/comp-star_dragon.png" width="40" alt="星穹古龙"> | 星穹古龙 | [`comp-star_dragon.png`](../public/assets/icons/comp-star_dragon.png) |
+| 3 行 3 列 | <img src="../public/assets/icons/comp-wisp_sprite.png" width="40" alt="萤火星灵"> | 萤火星灵 | [`comp-wisp_sprite.png`](../public/assets/icons/comp-wisp_sprite.png) |
+| 3 行 4 列 | <img src="../public/assets/icons/comp-void_cat.png" width="40" alt="虚空灵猫"> | 虚空灵猫 | [`comp-void_cat.png`](../public/assets/icons/comp-void_cat.png) |
+| 4 行 1 列 | <img src="../public/assets/icons/comp-chrono_spirit.png" width="40" alt="时序圣灵"> | 时序圣灵 | [`comp-chrono_spirit.png`](../public/assets/icons/comp-chrono_spirit.png) |
+| 4 行 2 列 | <img src="../public/assets/icons/nav-stats.png" width="40" alt="属性"> | 属性 | [`nav-stats.png`](../public/assets/icons/nav-stats.png) |
+| 4 行 3 列 | <img src="../public/assets/icons/nav-slimes.png" width="40" alt="史莱姆"> | 史莱姆 | [`nav-slimes.png`](../public/assets/icons/nav-slimes.png) |
+| 4 行 4 列 | <img src="../public/assets/icons/nav-equip.png" width="40" alt="装备"> | 装备 | [`nav-equip.png`](../public/assets/icons/nav-equip.png) |
+
+## 03　武器
+
+[打开原图](./art-sources/03-weapons.png) · 生成文件 `exec-cbf75a45-d766-456c-9371-c206faf18f40.png`
+
+| 原图行列 | 预览 | 名称或用途 | 成品文件 |
+| --- | --- | --- | --- |
+| 1 行 1 列 | <img src="../public/assets/icons/equip-wp_wood.png" width="40" alt="木质短棒"> | 木质短棒 | [`equip-wp_wood.png`](../public/assets/icons/equip-wp_wood.png) |
+| 1 行 2 列 | <img src="../public/assets/icons/equip-wp_wood_crit.png" width="40" alt="尖刺弹弓"> | 尖刺弹弓 | [`equip-wp_wood_crit.png`](../public/assets/icons/equip-wp_wood_crit.png) |
+| 1 行 3 列 | <img src="../public/assets/icons/equip-wp_wood_speed.png" width="40" alt="疾风树枝"> | 疾风树枝 | [`equip-wp_wood_speed.png`](../public/assets/icons/equip-wp_wood_speed.png) |
+| 1 行 4 列 | <img src="../public/assets/icons/equip-wp_wood_skill.png" width="40" alt="学徒木杖"> | 学徒木杖 | [`equip-wp_wood_skill.png`](../public/assets/icons/equip-wp_wood_skill.png) |
+| 2 行 1 列 | <img src="../public/assets/icons/equip-wp_copper.png" width="40" alt="青铜短剑"> | 青铜短剑 | [`equip-wp_copper.png`](../public/assets/icons/equip-wp_copper.png) |
+| 2 行 2 列 | <img src="../public/assets/icons/equip-wp_copper_crit.png" width="40" alt="猎手匕首"> | 猎手匕首 | [`equip-wp_copper_crit.png`](../public/assets/icons/equip-wp_copper_crit.png) |
+| 2 行 3 列 | <img src="../public/assets/icons/equip-wp_copper_speed.png" width="40" alt="青铜双刃"> | 青铜双刃 | [`equip-wp_copper_speed.png`](../public/assets/icons/equip-wp_copper_speed.png) |
+| 2 行 4 列 | <img src="../public/assets/icons/equip-wp_copper_skill.png" width="40" alt="翠绿魔杖"> | 翠绿魔杖 | [`equip-wp_copper_skill.png`](../public/assets/icons/equip-wp_copper_skill.png) |
+| 3 行 1 列 | <img src="../public/assets/icons/equip-wp_iron.png" width="40" alt="寒铁战斧"> | 寒铁战斧 | [`equip-wp_iron.png`](../public/assets/icons/equip-wp_iron.png) |
+| 3 行 2 列 | <img src="../public/assets/icons/equip-wp_iron_crit.png" width="40" alt="秘银刺剑"> | 秘银刺剑 | [`equip-wp_iron_crit.png`](../public/assets/icons/equip-wp_iron_crit.png) |
+| 3 行 3 列 | <img src="../public/assets/icons/equip-wp_iron_speed.png" width="40" alt="疾风回旋刃"> | 疾风回旋刃 | [`equip-wp_iron_speed.png`](../public/assets/icons/equip-wp_iron_speed.png) |
+| 3 行 4 列 | <img src="../public/assets/icons/equip-wp_iron_skill.png" width="40" alt="冰霜权杖"> | 冰霜权杖 | [`equip-wp_iron_skill.png`](../public/assets/icons/equip-wp_iron_skill.png) |
+| 4 行 1 列 | <img src="../public/assets/icons/equip-wp_crystal.png" width="40" alt="紫晶法杖"> | 紫晶法杖 | [`equip-wp_crystal.png`](../public/assets/icons/equip-wp_crystal.png) |
+| 4 行 2 列 | <img src="../public/assets/icons/equip-wp_crystal_heavy.png" width="40" alt="黑曜重锤"> | 黑曜重锤 | [`equip-wp_crystal_heavy.png`](../public/assets/icons/equip-wp_crystal_heavy.png) |
+| 4 行 3 列 | <img src="../public/assets/icons/equip-wp_crystal_crit.png" width="40" alt="暗影毒针"> | 暗影毒针 | [`equip-wp_crystal_crit.png`](../public/assets/icons/equip-wp_crystal_crit.png) |
+| 4 行 4 列 | <img src="../public/assets/icons/equip-wp_crystal_speed.png" width="40" alt="寒冰飞刃"> | 寒冰飞刃 | [`equip-wp_crystal_speed.png`](../public/assets/icons/equip-wp_crystal_speed.png) |
+| 5 行 1 列 | <img src="../public/assets/icons/equip-wp_flame.png" width="40" alt="烈焰巨剑"> | 烈焰巨剑 | [`equip-wp_flame.png`](../public/assets/icons/equip-wp_flame.png) |
+| 5 行 2 列 | <img src="../public/assets/icons/equip-wp_flame_crit.png" width="40" alt="雷霆长弓"> | 雷霆长弓 | [`equip-wp_flame_crit.png`](../public/assets/icons/equip-wp_flame_crit.png) |
+| 5 行 3 列 | <img src="../public/assets/icons/equip-wp_flame_speed.png" width="40" alt="黄金回旋镖"> | 黄金回旋镖 | [`equip-wp_flame_speed.png`](../public/assets/icons/equip-wp_flame_speed.png) |
+| 5 行 4 列 | <img src="../public/assets/icons/equip-wp_flame_skill.png" width="40" alt="圣光激光杖"> | 圣光激光杖 | [`equip-wp_flame_skill.png`](../public/assets/icons/equip-wp_flame_skill.png) |
+| 6 行 1 列 | <img src="../public/assets/icons/equip-wp_dragon.png" width="40" alt="屠龙圣枪"> | 屠龙圣枪 | [`equip-wp_dragon.png`](../public/assets/icons/equip-wp_dragon.png) |
+| 6 行 2 列 | <img src="../public/assets/icons/equip-wp_dragon_crit.png" width="40" alt="血月镰刀"> | 血月镰刀 | [`equip-wp_dragon_crit.png`](../public/assets/icons/equip-wp_dragon_crit.png) |
+| 6 行 3 列 | <img src="../public/assets/icons/equip-wp_dragon_speed.png" width="40" alt="暗影裂空刃"> | 暗影裂空刃 | [`equip-wp_dragon_speed.png`](../public/assets/icons/equip-wp_dragon_speed.png) |
+| 6 行 4 列 | <img src="../public/assets/icons/equip-wp_dragon_skill.png" width="40" alt="炎魔陨星杖"> | 炎魔陨星杖 | [`equip-wp_dragon_skill.png`](../public/assets/icons/equip-wp_dragon_skill.png) |
+| 7 行 1 列 | <img src="../public/assets/icons/equip-wp_exotic.png" width="40" alt="星辰裁决"> | 星辰裁决 | [`equip-wp_exotic.png`](../public/assets/icons/equip-wp_exotic.png) |
+| 7 行 2 列 | <img src="../public/assets/icons/equip-wp_exotic_crit.png" width="40" alt="永恒诛神剑"> | 永恒诛神剑 | [`equip-wp_exotic_crit.png`](../public/assets/icons/equip-wp_exotic_crit.png) |
+| 7 行 3 列 | <img src="../public/assets/icons/equip-wp_exotic_speed.png" width="40" alt="光年疾风枪"> | 光年疾风枪 | [`equip-wp_exotic_speed.png`](../public/assets/icons/equip-wp_exotic_speed.png) |
+| 7 行 4 列 | <img src="../public/assets/icons/equip-wp_exotic_skill.png" width="40" alt="创世射线仪"> | 创世射线仪 | [`equip-wp_exotic_skill.png`](../public/assets/icons/equip-wp_exotic_skill.png) |
+
+## 04　防具
+
+[打开原图](./art-sources/04-armor.png) · 生成文件 `exec-d4180e1a-51e6-4f1d-b8fa-7a2e05f7494a.png`
+
+| 原图行列 | 预览 | 名称或用途 | 成品文件 |
+| --- | --- | --- | --- |
+| 1 行 1 列 | <img src="../public/assets/icons/equip-ar_leaf.png" width="40" alt="树叶披风"> | 树叶披风 | [`equip-ar_leaf.png`](../public/assets/icons/equip-ar_leaf.png) |
+| 1 行 2 列 | <img src="../public/assets/icons/equip-ar_leaf_crit.png" width="40" alt="草编护腕"> | 草编护腕 | [`equip-ar_leaf_crit.png`](../public/assets/icons/equip-ar_leaf_crit.png) |
+| 1 行 3 列 | <img src="../public/assets/icons/equip-ar_leaf_speed.png" width="40" alt="轻羽绑腿"> | 轻羽绑腿 | [`equip-ar_leaf_speed.png`](../public/assets/icons/equip-ar_leaf_speed.png) |
+| 1 行 4 列 | <img src="../public/assets/icons/equip-ar_leaf_skill.png" width="40" alt="布艺兜帽"> | 布艺兜帽 | [`equip-ar_leaf_skill.png`](../public/assets/icons/equip-ar_leaf_skill.png) |
+| 2 行 1 列 | <img src="../public/assets/icons/equip-ar_leather.png" width="40" alt="硬皮护盾"> | 硬皮护盾 | [`equip-ar_leather.png`](../public/assets/icons/equip-ar_leather.png) |
+| 2 行 2 列 | <img src="../public/assets/icons/equip-ar_leather_crit.png" width="40" alt="猎豹皮甲"> | 猎豹皮甲 | [`equip-ar_leather_crit.png`](../public/assets/icons/equip-ar_leather_crit.png) |
+| 2 行 3 列 | <img src="../public/assets/icons/equip-ar_leather_speed.png" width="40" alt="疾风皮靴"> | 疾风皮靴 | [`equip-ar_leather_speed.png`](../public/assets/icons/equip-ar_leather_speed.png) |
+| 2 行 4 列 | <img src="../public/assets/icons/equip-ar_leather_skill.png" width="40" alt="学徒法袍"> | 学徒法袍 | [`equip-ar_leather_skill.png`](../public/assets/icons/equip-ar_leather_skill.png) |
+| 3 行 1 列 | <img src="../public/assets/icons/equip-ar_steel.png" width="40" alt="精钢圆盾"> | 精钢圆盾 | [`equip-ar_steel.png`](../public/assets/icons/equip-ar_steel.png) |
+| 3 行 2 列 | <img src="../public/assets/icons/equip-ar_steel_crit.png" width="40" alt="秘银轻甲"> | 秘银轻甲 | [`equip-ar_steel_crit.png`](../public/assets/icons/equip-ar_steel_crit.png) |
+| 3 行 3 列 | <img src="../public/assets/icons/equip-ar_steel_speed.png" width="40" alt="风行斗篷"> | 风行斗篷 | [`equip-ar_steel_speed.png`](../public/assets/icons/equip-ar_steel_speed.png) |
+| 3 行 4 列 | <img src="../public/assets/icons/equip-ar_steel_skill.png" width="40" alt="寒冰法衣"> | 寒冰法衣 | [`equip-ar_steel_skill.png`](../public/assets/icons/equip-ar_steel_skill.png) |
+| 4 行 1 列 | <img src="../public/assets/icons/equip-ar_rune.png" width="40" alt="符文战甲"> | 符文战甲 | [`equip-ar_rune.png`](../public/assets/icons/equip-ar_rune.png) |
+| 4 行 2 列 | <img src="../public/assets/icons/equip-ar_rune_heavy.png" width="40" alt="黑曜重盾"> | 黑曜重盾 | [`equip-ar_rune_heavy.png`](../public/assets/icons/equip-ar_rune_heavy.png) |
+| 4 行 3 列 | <img src="../public/assets/icons/equip-ar_rune_crit.png" width="40" alt="暗影刺客衣"> | 暗影刺客衣 | [`equip-ar_rune_crit.png`](../public/assets/icons/equip-ar_rune_crit.png) |
+| 4 行 4 列 | <img src="../public/assets/icons/equip-ar_rune_speed.png" width="40" alt="冰晶轻羽甲"> | 冰晶轻羽甲 | [`equip-ar_rune_speed.png`](../public/assets/icons/equip-ar_rune_speed.png) |
+| 5 行 1 列 | <img src="../public/assets/icons/equip-ar_gold.png" width="40" alt="圣光金甲"> | 圣光金甲 | [`equip-ar_gold.png`](../public/assets/icons/equip-ar_gold.png) |
+| 5 行 2 列 | <img src="../public/assets/icons/equip-ar_gold_crit.png" width="40" alt="雷霆猎装"> | 雷霆猎装 | [`equip-ar_gold_crit.png`](../public/assets/icons/equip-ar_gold_crit.png) |
+| 5 行 3 列 | <img src="../public/assets/icons/equip-ar_gold_speed.png" width="40" alt="流金风衣"> | 流金风衣 | [`equip-ar_gold_speed.png`](../public/assets/icons/equip-ar_gold_speed.png) |
+| 5 行 4 列 | <img src="../public/assets/icons/equip-ar_gold_skill.png" width="40" alt="星辉大魔袍"> | 星辉大魔袍 | [`equip-ar_gold_skill.png`](../public/assets/icons/equip-ar_gold_skill.png) |
+| 6 行 1 列 | <img src="../public/assets/icons/equip-ar_phoenix.png" width="40" alt="不死鸟壁垒"> | 不死鸟壁垒 | [`equip-ar_phoenix.png`](../public/assets/icons/equip-ar_phoenix.png) |
+| 6 行 2 列 | <img src="../public/assets/icons/equip-ar_phoenix_crit.png" width="40" alt="血月战衣"> | 血月战衣 | [`equip-ar_phoenix_crit.png`](../public/assets/icons/equip-ar_phoenix_crit.png) |
+| 6 行 3 列 | <img src="../public/assets/icons/equip-ar_phoenix_speed.png" width="40" alt="裂空影甲"> | 裂空影甲 | [`equip-ar_phoenix_speed.png`](../public/assets/icons/equip-ar_phoenix_speed.png) |
+| 6 行 4 列 | <img src="../public/assets/icons/equip-ar_phoenix_skill.png" width="40" alt="炎魔护心镜"> | 炎魔护心镜 | [`equip-ar_phoenix_skill.png`](../public/assets/icons/equip-ar_phoenix_skill.png) |
+| 7 行 1 列 | <img src="../public/assets/icons/equip-ar_exotic.png" width="40" alt="创世神盾"> | 创世神盾 | [`equip-ar_exotic.png`](../public/assets/icons/equip-ar_exotic.png) |
+| 7 行 2 列 | <img src="../public/assets/icons/equip-ar_exotic_crit.png" width="40" alt="永恒修罗甲"> | 永恒修罗甲 | [`equip-ar_exotic_crit.png`](../public/assets/icons/equip-ar_exotic_crit.png) |
+| 7 行 3 列 | <img src="../public/assets/icons/equip-ar_exotic_speed.png" width="40" alt="光年流光甲"> | 光年流光甲 | [`equip-ar_exotic_speed.png`](../public/assets/icons/equip-ar_exotic_speed.png) |
+| 7 行 4 列 | <img src="../public/assets/icons/equip-ar_exotic_skill.png" width="40" alt="星界真理袍"> | 星界真理袍 | [`equip-ar_exotic_skill.png`](../public/assets/icons/equip-ar_exotic_skill.png) |
+
+## 05　战斗界面
+
+[打开原图](./art-sources/05-hud.png) · 生成文件 `exec-36dcfa90-0933-4abc-806f-f5c6d9c25b1e.png`
+
+| 原图行列 | 预览 | 名称或用途 | 成品文件 |
+| --- | --- | --- | --- |
+| 1 行 1 列 | <img src="../public/assets/icons/hud-coin.png" width="40" alt="金币余额"> | 金币余额 | [`hud-coin.png`](../public/assets/icons/hud-coin.png) |
+| 1 行 2 列 | <img src="../public/assets/icons/hud-gem.png" width="40" alt="钻石余额与任务奖励"> | 钻石余额与任务奖励 | [`hud-gem.png`](../public/assets/icons/hud-gem.png) |
+| 1 行 3 列 | <img src="../public/assets/icons/hud-shop.png" width="40" alt="商城入口"> | 商城入口 | [`hud-shop.png`](../public/assets/icons/hud-shop.png) |
+| 2 行 1 列 | <img src="../public/assets/icons/hud-settings.png" width="40" alt="设置"> | 设置 | [`hud-settings.png`](../public/assets/icons/hud-settings.png) |
+| 2 行 2 列 | <img src="../public/assets/icons/hud-trophy.png" width="40" alt="任务奖杯"> | 任务奖杯 | [`hud-trophy.png`](../public/assets/icons/hud-trophy.png) |
+| 2 行 3 列 | <img src="../public/assets/icons/hud-speed.png" width="40" alt="战斗倍速"> | 战斗倍速 | [`hud-speed.png`](../public/assets/icons/hud-speed.png) |
+| 3 行 1 列 | <img src="../public/assets/icons/hud-atk.png" width="40" alt="狂怒祝福"> | 狂怒祝福 | [`hud-atk.png`](../public/assets/icons/hud-atk.png) |
+| 3 行 2 列 | <img src="../public/assets/icons/hud-gold.png" width="40" alt="财富祝福"> | 财富祝福 | [`hud-gold.png`](../public/assets/icons/hud-gold.png) |
+| 3 行 3 列 | <img src="../public/assets/icons/hud-aspd.png" width="40" alt="疾风祝福"> | 疾风祝福 | [`hud-aspd.png`](../public/assets/icons/hud-aspd.png) |
+
+## 06　军团头像与副本
+
+[打开原图](./art-sources/06-slimes-dungeons.png) · 生成文件 `exec-7107d406-a71f-46e2-97ef-638a36d5d095.png`
+
+| 原图行列 | 预览 | 名称或用途 | 成品文件 |
+| --- | --- | --- | --- |
+| 1 行 1 列 | <img src="../public/assets/icons/slime-emerald.png" width="40" alt="翡翠史莱姆"> | 翡翠史莱姆 | [`slime-emerald.png`](../public/assets/icons/slime-emerald.png) |
+| 1 行 2 列 | <img src="../public/assets/icons/slime-flame.png" width="40" alt="烈焰史莱姆"> | 烈焰史莱姆 | [`slime-flame.png`](../public/assets/icons/slime-flame.png) |
+| 1 行 3 列 | <img src="../public/assets/icons/slime-frost.png" width="40" alt="寒冰史莱姆"> | 寒冰史莱姆 | [`slime-frost.png`](../public/assets/icons/slime-frost.png) |
+| 2 行 1 列 | <img src="../public/assets/icons/slime-thunder.png" width="40" alt="雷霆史莱姆"> | 雷霆史莱姆 | [`slime-thunder.png`](../public/assets/icons/slime-thunder.png) |
+| 2 行 2 列 | <img src="../public/assets/icons/slime-shadow.png" width="40" alt="暗影王者"> | 暗影王者 | [`slime-shadow.png`](../public/assets/icons/slime-shadow.png) |
+| 2 行 3 列 | <img src="../public/assets/icons/dungeon-boss_rush.png" width="40" alt="首领讨伐"> | 首领讨伐 | [`dungeon-boss_rush.png`](../public/assets/icons/dungeon-boss_rush.png) |
+| 3 行 1 列 | <img src="../public/assets/icons/dungeon-gold_rush.png" width="40" alt="金币矿洞"> | 金币矿洞 | [`dungeon-gold_rush.png`](../public/assets/icons/dungeon-gold_rush.png) |
+| 3 行 2 列 | <img src="../public/assets/icons/dungeon-village_raid.png" width="40" alt="村庄突袭"> | 村庄突袭 | [`dungeon-village_raid.png`](../public/assets/icons/dungeon-village_raid.png) |
+| 3 行 3 列 | <img src="../public/assets/icons/dungeon-dwarven_king.png" width="40" alt="矮人王挑战"> | 矮人王挑战 | [`dungeon-dwarven_king.png`](../public/assets/icons/dungeon-dwarven_king.png) |
